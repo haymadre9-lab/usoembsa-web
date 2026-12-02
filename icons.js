@@ -156,4 +156,56 @@ window.ICONS = {
     <circle cx="24" cy="34" r="6" fill="#388E3C"/>
     <path fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" d="M27 31q-4-1-5 2t2 4M20.5 33H26M20.5 35H26"/>
   </svg>`,
+
+  // ─── Iconos de comisiones ───
+  comite: `<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+    <defs><linearGradient id="cmt1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#AB47BC"/><stop offset="1" stop-color="#6A1B9A"/></linearGradient>
+      <linearGradient id="cmt2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#CE93D8"/><stop offset="1" stop-color="#8E24AA"/></linearGradient></defs>
+    <circle cx="13" cy="18" r="5" fill="url(#cmt2)"/>
+    <path fill="url(#cmt2)" d="M4 34c0-6 4-9 9-9s9 3 9 9z"/>
+    <circle cx="35" cy="18" r="5" fill="url(#cmt2)"/>
+    <path fill="url(#cmt2)" d="M26 34c0-6 4-9 9-9s9 3 9 9z"/>
+    <circle cx="24" cy="15" r="6.5" fill="url(#cmt1)"/>
+    <path fill="#ffffff3d" d="M24 9a6.5 6.5 0 0 1 5.5 3 6.5 6.5 0 0 0-11 0A6.5 6.5 0 0 1 24 9z"/>
+    <path fill="url(#cmt1)" d="M12 38c0-8 5-12 12-12s12 4 12 12z"/>
+  </svg>`,
+
+  trafico: `<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+    <defs><linearGradient id="trf1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#546E7A"/><stop offset="1" stop-color="#263238"/></linearGradient></defs>
+    <path fill="#1A2327" d="M22 40h4v4h-4z"/>
+    <rect x="15" y="6" width="18" height="34" rx="5" fill="url(#trf1)"/>
+    <path fill="#ffffff2d" d="M20 6h13a5 5 0 0 1 5 5v2H20z" transform="translate(-5)"/>
+    <circle cx="24" cy="14" r="4.3" fill="#E53935"/><circle cx="22.6" cy="12.6" r="1.4" fill="#ff8a80"/>
+    <circle cx="24" cy="23" r="4.3" fill="#FDD835"/><circle cx="22.6" cy="21.6" r="1.4" fill="#fff59d"/>
+    <circle cx="24" cy="32" r="4.3" fill="#43A047"/><circle cx="22.6" cy="30.6" r="1.4" fill="#a5d6a7"/>
+    <path fill="#90A4AE" d="M33 16l6-2v3l-6 2zM33 25l6-2v3l-6 2z"/>
+  </svg>`,
+
+  lineas: `<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+    <defs><linearGradient id="lin1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFB74D"/><stop offset="1" stop-color="#E65100"/></linearGradient></defs>
+    <rect x="6" y="8" width="36" height="32" rx="4" fill="#FFF3E0"/>
+    <path fill="none" stroke="#FB8C00" stroke-width="3" stroke-linecap="round" d="M12 36 C 12 24, 24 24, 24 14"/>
+    <path fill="none" stroke="#1565C0" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 5" d="M20 36 C 30 30, 30 18, 38 14"/>
+    <circle cx="12" cy="36" r="3.4" fill="url(#lin1)"/><circle cx="12" cy="36" r="1.3" fill="#fff"/>
+    <circle cx="24" cy="13" r="3.4" fill="#E53935"/><circle cx="24" cy="13" r="1.3" fill="#fff"/>
+    <circle cx="38" cy="14" r="3.4" fill="#1565C0"/><circle cx="38" cy="14" r="1.3" fill="#fff"/>
+    <rect x="6" y="8" width="36" height="32" rx="4" fill="none" stroke="#FB8C00" stroke-width="1.5"/>
+  </svg>`,
+
+  empleo: `<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+    <defs><linearGradient id="emp1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#43A047"/><stop offset="1" stop-color="#1B5E20"/></linearGradient></defs>
+    <path fill="#2E7D32" d="M18 11a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v3h-3v-2a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v2h-3z"/>
+    <rect x="7" y="14" width="34" height="24" rx="3" fill="url(#emp1)"/>
+    <path fill="#ffffff2d" d="M10 14h31a3 3 0 0 1 3 3v3H7v-3a3 3 0 0 1 3-3z" transform="translate(-3)"/>
+    <rect x="7" y="22" width="34" height="4" fill="#1B5E20"/>
+    <rect x="21" y="20" width="6" height="8" rx="1" fill="#FFD54F"/>
+    <circle cx="24" cy="24" r="1.4" fill="#F57F17"/>
+  </svg>`,
+
+  cssl: `<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+    <defs><linearGradient id="csl1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EF5350"/><stop offset="1" stop-color="#B71C1C"/></linearGradient></defs>
+    <path fill="url(#csl1)" d="M24 4l16 6v12c0 11-7 18-16 22-9-4-16-11-16-22V10z"/>
+    <path fill="#ffffff35" d="M24 4l16 6v4L24 9 8 14v-4z"/>
+    <path fill="#fff" d="M21 14h6v7h7v6h-7v7h-6v-7h-7v-6h7z"/>
+  </svg>`,
 };

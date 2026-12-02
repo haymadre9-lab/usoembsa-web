@@ -38,6 +38,34 @@ const SB = {
     const r = await fetch(url, { method: 'DELETE', headers: this.headers() });
     if (!r.ok) throw new Error(`DELETE ${table}: ${r.status}`);
   },
+  async update(table, query, payload) {
+    const url = `${CFG.SUPABASE_URL}/rest/v1/${table}?${query}`;
+    const r = await fetch(url, { method: 'PATCH', headers: this.headers(), body: JSON.stringify(payload) });
+    if (!r.ok) throw new Error(`PATCH ${table}: ${r.status}`);
+  },
+  async archiveItem(id){ return this.update('content_items', `id=eq.${id}`, { archived:true }); },
+  async upsert(table, payload, onConflict){
+    const url = `${CFG.SUPABASE_URL}/rest/v1/${table}?on_conflict=${onConflict}`;
+    const r = await fetch(url, { method:'POST',
+      headers:{ ...this.headers(), 'Prefer':'resolution=merge-duplicates,return=representation' },
+      body: JSON.stringify(payload) });
+    if (!r.ok) throw new Error(`UPSERT ${table}: ${r.status} ${await r.text()}`);
+    return r.json();
+  },
+  async getComisionContactos(){ return this.select('comision_contactos', 'select=*'); },
+  async saveComisionContacto(cat_key, nombre, whatsapp, via){
+    return this.upsert('comision_contactos', { cat_key, nombre, whatsapp, via }, 'cat_key');
+  },
+  async getSugerencias(archived=false){
+    const rows = await this.select('content_items', `category=eq.sugerencias&select=*&order=created_at.desc`);
+    return rows.filter(r => !!r.archived === archived);
+  },
+  // Selecciona una categoría ocultando los archivados (filtro en cliente,
+  // así funciona aunque la columna 'archived' aún no exista en Supabase).
+  async selectActive(cat){
+    const rows = await this.select('content_items', `category=eq.${cat}&select=*&order=created_at.desc`);
+    return rows.filter(r => !r.archived);
+  },
   async rpc(fn, payload) {
     const url = `${CFG.SUPABASE_URL}/rest/v1/rpc/${fn}`;
     const r = await fetch(url, { method: 'POST', headers: this.headers(), body: JSON.stringify(payload) });
@@ -107,37 +135,81 @@ const Auth = {
 };
 
 // ─────────────────────────── Categorías ─────────────────────────────────
-const CALENDAR_SUBS = [
-  { key:'calendarios_100', label:'Línea 100' },
-  { key:'calendarios_3198', label:'Línea 3198' },
-  { key:'calendarios_50', label:'Línea 50' },
-  { key:'calendarios_sae', label:'SAE' },
-  { key:'calendarios_inspeccion', label:'Inspección' },
-  { key:'calendarios_z', label:'Zona' },
-  { key:'calendarios_interinis', label:'Interinidad' },
+// Calendarios 2027 — PDFs estáticos (carpeta calendarios2027/ del repo)
+// Tipos por franqueo: cada uno tiene un PDF por letra en calendarios2027/<key>/D<n>.pdf
+const rango = n => Array.from({length:n},(_,i)=>i+1);
+const CAL_FRANQUEOS = [
+  { key:'100',  name:'Línea 100',  nums:rango(75) },
+  { key:'50',   name:'Línea 50',   nums:rango(26) },
+  { key:'3197', name:'Línea 3197', nums:rango(16) },
+  { key:'3198', name:'Línea 3198', nums:rango(12) },
+  { key:'SAE',  name:'SAE',        nums:rango(7)  },
+];
+// Otros calendarios (PDF entero, no van por letra de franqueo)
+const CAL_OTROS = [
+  { group:'Noche', items:[
+    { name:'SAE Noche',        file:'calendarios2027/SAE_Noche.pdf' },
+    { name:'Taller Noche',     file:'calendarios2027/Taller_Noche.pdf' },
+    { name:'Chapista Noche',   file:'calendarios2027/Chapista_Noche.pdf' },
+    { name:'Peones Noche',     file:'calendarios2027/Peones_Noche.pdf' },
+    { name:'Lavacoches Noche', file:'calendarios2027/Lavacoches_Noche.pdf' },
+  ]},
+  { group:'Día', items:[
+    { name:'Inspección',    file:'calendarios2027/Inspeccion.pdf' },
+    { name:'Maniobras Día', file:'calendarios2027/Maniobras_Dia.pdf' },
+  ]},
+];
+
+// Comisiones (cada una es una categoría de contenido: actas/documentos)
+const COMISIONES = [
+  { cat:'comite',      title:'Comité',              icon:'comite',  color:'#8E24AA' },
+  { cat:'com_trafico', title:'Comisión de Tráfico', icon:'trafico', color:'#1565C0' },
+  { cat:'com_lineas',  title:'Comisión Líneas',     icon:'lineas',  color:'#F57C00' },
+  { cat:'com_empleo',  title:'Comisión de Empleo',  icon:'empleo',  color:'#2E7D32' },
+  { cat:'cssl',        title:'CSSL',                icon:'cssl',    color:'#C62828' },
 ];
 
 const MENU = [
-  { cat:'convenio',   title:'Convenio',  icon:'convenio',   color:'var(--azul)' },
-  { cat:'calendarios',title:'Calendarios',icon:'calendarios',color:'var(--verde)' },
-  { cat:'turnos',     title:'Calendario de turnos',icon:'calendarios',color:'#3949AB', url:'https://haymadre9-lab.github.io/turnos-emb/' },
-  { cat:'turnos_apk', title:'Descargar APK',icon:'calendarios',color:'#2E7D32', url:'https://haymadre9-lab.github.io/turnos-emb/TurnosEMB.apk' },
-  { cat:'actas',      title:'Actas',     icon:'actas',      color:'var(--naranja)' },
-  { cat:'contactos',  title:'Contactos', icon:'contactos',  color:'var(--teal)' },
-  { cat:'pic',        title:'Bus y Avería',icon:'pic',      color:'var(--violeta)' },
-  { cat:'quejas',     title:'Quejas y sugerencias',icon:'quejas',color:'var(--rojo)' },
-  { cat:'privado',    title:'Privado',   icon:'privado',    color:'var(--gris)', auth:true },
+  { cat:'convenio',   title:'Convenio',       icon:'convenio',   color:'var(--azul)' },
+  { cat:'calendarios',title:'Calendarios 2027',icon:'calendarios',color:'var(--verde)' },
+  ...COMISIONES.map(c => ({ cat:c.cat, title:c.title, icon:c.icon, color:c.color, comision:true })),
+  { cat:'contactos',  title:'Contactos',      icon:'contactos',  color:'var(--teal)' },
+  { cat:'privado',    title:'Privado',        icon:'privado',    color:'var(--gris)', auth:true },
 ];
 
 const CAT_META = {
   convenio:{name:'CONVENIO',icon:'convenio',color:'var(--azul)'},
-  calendarios:{name:'CALENDARIOS',icon:'calendarios',color:'var(--verde)'},
-  actas:{name:'ACTAS',icon:'actas',color:'var(--naranja)'},
+  calendarios:{name:'CALENDARIOS 2027',icon:'calendarios',color:'var(--verde)'},
   contactos:{name:'CONTACTOS',icon:'contactos',color:'var(--teal)'},
-  pic:{name:'BUS Y AVERÍA',icon:'pic',color:'var(--violeta)'},
-  quejas:{name:'QUEJAS',icon:'quejas',color:'var(--rojo)'},
   privado:{name:'PRIVADO',icon:'privado',color:'var(--gris)'},
+  sugerencias:{name:'SUGERENCIAS',icon:'quejas',color:'var(--rojo)'},
+  // comisiones
+  comite:{name:'COMITÉ',icon:'comite',color:'#8E24AA'},
+  com_trafico:{name:'COMISIÓN DE TRÁFICO',icon:'trafico',color:'#1565C0'},
+  com_lineas:{name:'COMISIÓN LÍNEAS',icon:'lineas',color:'#F57C00'},
+  com_empleo:{name:'COMISIÓN DE EMPLEO',icon:'empleo',color:'#2E7D32'},
+  cssl:{name:'CSSL',icon:'cssl',color:'#C62828'},
 };
+function comisionTitle(cat){ return (COMISIONES.find(c=>c.cat===cat)||{}).title || (CAT_META[cat]||{name:cat}).name; }
+
+// Caché de contactos de comisión (Supabase, editable en Privado).
+// Fallback a config.js si la tabla aún no existe.
+let CONTACTOS_CACHE = null;
+async function loadContactos(force){
+  if (CONTACTOS_CACHE && !force) return CONTACTOS_CACHE;
+  const map = {};
+  try {
+    const rows = await SB.getComisionContactos();
+    rows.forEach(r => map[r.cat_key] = r);
+  } catch(e){ /* tabla no creada todavía */ }
+  CONTACTOS_CACHE = map;
+  return map;
+}
+function contactoDe(cat){
+  const c = (CONTACTOS_CACHE||{})[cat];
+  if (c && (c.whatsapp||'').trim()) return { whatsapp:c.whatsapp, via:c.via||'whatsapp' };
+  return (CFG.COMISION_CONTACTOS||{})[cat] || { whatsapp:'', via:'whatsapp' };
+}
 
 // ─────────────────────────── Utilidades UI ──────────────────────────────
 function el(html){ const t=document.createElement('template'); t.innerHTML=html.trim(); return t.content.firstChild; }
@@ -263,6 +335,7 @@ route('main', async () => {
       if (m.cat==='privado') return go('privado');
       if (m.cat==='convenio') return go('convenio');
       if (m.cat==='calendarios') return go('calendarios');
+      if (m.comision) return go('comision', { cat:m.cat });
       go('list', { cat:m.cat });
     };
     grid.appendChild(card);
@@ -296,6 +369,7 @@ route('main', async () => {
         c.onclick = () => {
           if(cat.startsWith('calendarios')) return go('calendarios');
           if(cat==='convenio') return go('convenio');
+          if(COMISIONES.some(x=>x.cat===cat)) return go('comision',{cat});
           go('list',{cat});
         };
         row.appendChild(c);
@@ -306,11 +380,11 @@ route('main', async () => {
 });
 
 async function loadRecent(){
-  const cats = ['quejas','actas','pic','contactos'];
+  const cats = ['comite','com_trafico','com_lineas','com_empleo','cssl','contactos'];
   const all = [];
   for (const cat of cats) {
     try {
-      const rows = await SB.select('content_items', `category=eq.${cat}&select=*&order=created_at.desc&limit=3`);
+      const rows = (await SB.selectActive(cat)).slice(0,3);
       rows.forEach(r => all.push({ cat, item:r, ts:r.created_at }));
     } catch(e){}
   }
@@ -574,41 +648,152 @@ route('ia', () => {
   q.onkeydown = e => { if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); ask(); } };
 });
 
-// ─────────────────────────── Pantalla CALENDARIOS ───────────────────────
+// ─────────────────────────── Pantalla CALENDARIOS 2027 ──────────────────
 route('calendarios', async () => {
-  let activeSub = CALENDAR_SUBS[0].key;
   const node = el(`<div class="screen">
-    <div class="appbar"><button id="back">‹</button><h1>Calendarios</h1></div>
-    <div class="tabs" id="tabs"></div>
+    <div class="appbar"><button id="back">‹</button><h1>Calendarios 2027</h1></div>
     <div class="content" id="cont"></div>
   </div>`);
   render(node);
   node.querySelector('#back').onclick = () => go('main');
-  const tabs = node.querySelector('#tabs');
   const cont = node.querySelector('#cont');
 
-  CALENDAR_SUBS.forEach(s => {
-    const t = el(`<button class="tab${s.key===activeSub?' active':''}">${esc(s.label)}</button>`);
-    t.onclick = () => { activeSub=s.key; [...tabs.children].forEach(c=>c.classList.remove('active'));
-      t.classList.add('active'); loadSub(); };
-    tabs.appendChild(t);
-  });
+  // ── Selector: tipo de calendario → letra de franqueo → abrir/guardar PDF ──
+  const sel = el(`<div style="padding:16px">
+    <div style="background:var(--surface);border-radius:18px;padding:16px;box-shadow:var(--shadow)">
+      <label style="font-weight:600;font-size:14px;display:block;margin-bottom:6px">Tipo de calendario</label>
+      <select id="selTipo" style="width:100%;padding:12px;border-radius:12px;border:1px solid var(--outline);background:var(--bg);color:var(--on-bg);margin-bottom:14px">
+        <option value="">— Elige un tipo —</option>
+        ${CAL_FRANQUEOS.map(t=>`<option value="${t.key}">${esc(t.name)} (${t.nums.length} franqueos)</option>`).join('')}
+      </select>
+      <label style="font-weight:600;font-size:14px;display:block;margin-bottom:6px">Letra de franqueo</label>
+      <select id="selFr" disabled style="width:100%;padding:12px;border-radius:12px;border:1px solid var(--outline);background:var(--bg);color:var(--on-bg);margin-bottom:14px">
+        <option value="">— Primero elige el tipo —</option>
+      </select>
+      <button id="verPdf" class="btn" disabled style="display:flex;align-items:center;justify-content:center;gap:8px">
+        📄 Abrir / Guardar PDF</button>
+    </div>
+  </div>`);
+  cont.appendChild(sel);
+  const selTipo = sel.querySelector('#selTipo');
+  const selFr   = sel.querySelector('#selFr');
+  const verPdf  = sel.querySelector('#verPdf');
 
-  async function loadSub(){
-    cont.innerHTML='<div class="loading-full"><div class="spinner dark"></div></div>';
+  selTipo.onchange = () => {
+    const t = CAL_FRANQUEOS.find(x=>x.key===selTipo.value);
+    if (!t) { selFr.disabled=true; selFr.innerHTML='<option value="">— Primero elige el tipo —</option>'; verPdf.disabled=true; return; }
+    selFr.disabled=false;
+    selFr.innerHTML = '<option value="">— Elige la letra —</option>' +
+      t.nums.map(n=>`<option value="${n}">D${n}</option>`).join('');
+    verPdf.disabled=true;
+  };
+  selFr.onchange = () => { verPdf.disabled = !selFr.value; };
+  verPdf.onclick = () => {
+    if (!selTipo.value || !selFr.value) return;
+    const url = `calendarios2027/${selTipo.value}/D${selFr.value}.pdf`;
+    window.open(url, '_blank') || (location.href = url);
+  };
+
+  // ── Otros calendarios (PDF entero) ──
+  CAL_OTROS.forEach(gr => {
+    cont.appendChild(el(`<div class="section-title">${esc(gr.group)}</div>`));
+    const list = el(`<div class="list"></div>`);
+    gr.items.forEach(it => {
+      list.appendChild(el(`<a class="item" href="${esc(it.file)}" target="_blank" rel="noopener"
+        style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit">
+        <span style="width:40px;height:40px;flex-shrink:0">${ICONS.calendarios}</span>
+        <span style="flex:1;font-weight:600;font-size:16px">${esc(it.name)}</span>
+        <span style="background:var(--verde);color:#fff;padding:6px 14px;border-radius:20px;font-size:13px;font-weight:700;flex-shrink:0">PDF ⬇</span>
+      </a>`));
+    });
+    cont.appendChild(list);
+  });
+});
+
+// ─────────────────────────── Pantalla COMISIÓN ──────────────────────────
+route('comision', async (params) => {
+  const cat = params?.cat;
+  const info = COMISIONES.find(c=>c.cat===cat);
+  if (!info) return go('main');
+  const node = el(`<div class="screen">
+    <div class="appbar"><button id="back">‹</button><h1>${esc(info.title)}</h1></div>
+    <div class="content" id="cont"><div class="loading-full"><div class="spinner dark"></div></div></div>
+  </div>`);
+  render(node);
+  node.querySelector('#back').onclick = () => go('main');
+  const cont = node.querySelector('#cont');
+  await loadContactos();   // para saber a quién avisar
+
+  async function reload(){
     try {
-      const rows = await SB.select('content_items', `category=eq.${activeSub}&select=*&order=created_at.desc`);
+      const rows = await SB.selectActive(cat);
       cont.innerHTML='';
-      if(!rows.length) cont.appendChild(el(`<div class="empty">${ICONS.calendarios}<p>Sin calendarios en esta línea.</p></div>`));
+      // Botón de enviar sugerencia (todos)
+      const sugBox = el(`<div style="padding:16px">
+        <button class="btn" id="sugBtn" style="display:flex;align-items:center;justify-content:center;gap:8px">
+          ✉️ Enviar sugerencia u opinión</button>
+      </div>`);
+      cont.appendChild(sugBox);
+      sugBox.querySelector('#sugBtn').onclick = () => openSugerenciaModal(info);
+      // Documentos / actas de la comisión
+      cont.appendChild(el(`<div class="section-title">Documentos y actas</div>`));
+      if(!rows.length) cont.appendChild(el(`<div class="empty">${ICONS[info.icon]}<p>Todavía no hay documentos.</p></div>`));
       else { const list=el(`<div class="list"></div>`);
-        rows.forEach(r=>list.appendChild(renderItem(r,activeSub,loadSub))); cont.appendChild(list); }
+        rows.forEach(r=>list.appendChild(renderItem(r,cat,reload))); cont.appendChild(list); }
     } catch(e){ cont.innerHTML=''; cont.appendChild(el(`<div class="empty"><p>Error: ${esc(e.message)}</p></div>`)); }
   }
-  await loadSub();
+  await reload();
 
-  if (canManage('calendarios')) { const fab=el(`<button class="fab">＋</button>`);
-    fab.onclick=()=>openAddModal(activeSub,loadSub); node.appendChild(fab); }
+  // Solo en modo gestión se pueden añadir documentos/actas
+  if (Auth.manageMode) { const fab=el(`<button class="fab">＋</button>`);
+    fab.onclick=()=>openAddModal(cat,reload); node.appendChild(fab); }
 });
+
+// Modal: enviar sugerencia a una comisión (se guarda + abre WhatsApp/SMS)
+function openSugerenciaModal(info){
+  const bg = el(`<div class="modal-bg"><div class="modal">
+    <h3>Sugerencia a ${esc(info.title)}</h3>
+    <textarea id="sText" placeholder="Escribe tu sugerencia u opinión…" style="min-height:120px"></textarea>
+    <div class="err" id="sErr"></div>
+    <div class="modal-actions">
+      <button class="btn btn-sec" id="sCancel">Cancelar</button>
+      <button class="btn" id="sSend">Enviar</button>
+    </div>
+  </div></div>`);
+  document.body.appendChild(bg);
+  const close=()=>bg.remove();
+  bg.onclick=e=>{ if(e.target===bg) close(); };
+  bg.querySelector('#sCancel').onclick=close;
+  bg.querySelector('#sText').focus();
+  bg.querySelector('#sSend').onclick = async () => {
+    const text = bg.querySelector('#sText').value.trim();
+    const err = bg.querySelector('#sErr');
+    if (text.length < 3) { err.textContent='Escribe tu sugerencia.'; return; }
+    const btn = bg.querySelector('#sSend');
+    btn.disabled=true; btn.innerHTML='<span class="spinner"></span>';
+    try {
+      // 1) Guardar en sugerencias (para gestionarla luego en Privado)
+      await SB.insert('content_items', {
+        category:'sugerencias',
+        title:`${info.title} · Matrícula ${Auth.matricula}`,
+        body:text, uploader:Auth.matricula, date_text:nowStr(),
+      });
+      // 2) Abrir WhatsApp / SMS al responsable si hay número configurado
+      const c = contactoDe(info.cat);
+      const msg = `Sugerencia para ${info.title} (app USO emb):\n\n${text}\n\n— Matrícula ${Auth.matricula}`;
+      if (c.whatsapp) {
+        const num = c.whatsapp.replace(/\D/g,'');
+        const url = (c.via==='sms')
+          ? `sms:${num}?body=${encodeURIComponent(msg)}`
+          : `https://wa.me/${num}?text=${encodeURIComponent(msg)}`;
+        window.open(url, '_blank');
+      }
+      toast('Sugerencia enviada. ¡Gracias!'); close();
+    } catch(e){
+      err.textContent='Error al enviar: '+e.message; btn.disabled=false; btn.textContent='Enviar';
+    }
+  };
+}
 
 // ─────────────────────────── Pantalla PRIVADO ───────────────────────────
 route('privado', async () => {
@@ -739,6 +924,82 @@ route('privado', async () => {
           ml.appendChild(wrap);
         }
       } catch(e){ console.warn('matriculas', e); }
+
+      // ── WhatsApp de comisiones (quién recibe los avisos; se cambia a mano) ──
+      const wBox = el(`<div style="padding:0 16px 16px">
+        <b style="font-size:16px;display:block;margin-bottom:4px">WhatsApp de comisiones</b>
+        <div style="color:var(--on-var);font-size:13px;margin-bottom:10px">
+          Quién recibe el aviso de cada comisión. Número con prefijo y sin símbolos (ej. 34688123456). Cámbialo cuando rote el responsable.</div>
+        <div id="wList"></div>
+        <button id="wSave" class="btn" style="margin-top:10px">Guardar avisos</button>
+      </div>`);
+      cont.appendChild(wBox);
+      const wList = wBox.querySelector('#wList');
+      await loadContactos(true);
+      COMISIONES.forEach(cm => {
+        const c = (CONTACTOS_CACHE||{})[cm.cat] || {};
+        const row = el(`<div style="background:var(--surface-var);border-radius:12px;padding:10px;margin-bottom:8px">
+          <div style="font-weight:600;font-size:14px;margin-bottom:6px;color:${cm.color}">${esc(cm.title)}</div>
+          <input class="wNom" data-cat="${cm.cat}" placeholder="Nombre (opcional)" value="${esc(c.nombre||'')}"
+            style="width:100%;padding:9px;border-radius:9px;border:1px solid var(--outline);background:var(--bg);color:var(--on-bg);margin-bottom:6px">
+          <input class="wNum" data-cat="${cm.cat}" inputmode="tel" placeholder="Número WhatsApp (ej. 34688123456)" value="${esc(c.whatsapp||'')}"
+            style="width:100%;padding:9px;border-radius:9px;border:1px solid var(--outline);background:var(--bg);color:var(--on-bg)">
+        </div>`);
+        wList.appendChild(row);
+      });
+      wBox.querySelector('#wSave').onclick = async () => {
+        const btn = wBox.querySelector('#wSave');
+        btn.disabled=true; btn.innerHTML='<span class="spinner"></span>';
+        try {
+          for (const cm of COMISIONES) {
+            const nom = wList.querySelector(`.wNom[data-cat="${cm.cat}"]`).value.trim();
+            const num = wList.querySelector(`.wNum[data-cat="${cm.cat}"]`).value.replace(/\s/g,'');
+            await SB.saveComisionContacto(cm.cat, nom, num, 'whatsapp');
+          }
+          await loadContactos(true);
+          toast('Avisos guardados');
+        } catch(e){ toast('Error: '+e.message); }
+        finally { btn.disabled=false; btn.textContent='Guardar avisos'; }
+      };
+
+      // ── Sugerencias recibidas (archivar / descartar) ──
+      let verArchivadas = false;
+      const sugBox = el(`<div style="padding:0 16px 16px">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+          <b style="font-size:16px">Sugerencias recibidas</b>
+          <button id="toggleArch" class="btn btn-sec" style="width:auto;padding:8px 14px;font-size:13px">Ver archivadas</button>
+        </div>
+        <div id="sugList"></div>
+      </div>`);
+      cont.appendChild(sugBox);
+      const sugList = sugBox.querySelector('#sugList');
+      async function loadSug(){
+        sugList.innerHTML='<div style="color:var(--on-var);font-size:14px">Cargando…</div>';
+        try {
+          const rows = await SB.getSugerencias(verArchivadas);
+          sugList.innerHTML='';
+          if(!rows.length){ sugList.appendChild(el(`<div style="color:var(--on-var);font-size:14px">${verArchivadas?'No hay sugerencias archivadas.':'No hay sugerencias pendientes.'}</div>`)); return; }
+          rows.forEach(r=>{
+            const row = el(`<div class="item">
+              <div class="it-cat">${esc(r.title||'')}</div>
+              <div class="it-body">${esc(r.body||'')}</div>
+              <div class="it-date">${esc(r.date_text||'')}</div>
+              <div style="display:flex;gap:8px;margin-top:10px">
+                ${verArchivadas?'':`<button class="btn btn-sec arch" style="width:auto;padding:8px 14px;font-size:13px">Archivar</button>`}
+                <button class="btn desc" style="width:auto;padding:8px 14px;font-size:13px;background:var(--rojo)">Descartar</button>
+              </div>
+            </div>`);
+            const archBtn=row.querySelector('.arch');
+            if(archBtn) archBtn.onclick=async()=>{ try{ await SB.archiveItem(r.id); toast('Archivada'); loadSug(); }catch(e){ toast('Error'); } };
+            row.querySelector('.desc').onclick=async()=>{ if(!confirm('¿Descartar esta sugerencia? Se borra definitivamente.'))return;
+              try{ await SB.del('content_items',`id=eq.${r.id}`); toast('Descartada'); loadSug(); }catch(e){ toast('Error'); } };
+            sugList.appendChild(row);
+          });
+        } catch(e){ sugList.innerHTML=`<div style="color:var(--on-var);font-size:14px">Error: ${esc(e.message)}</div>`; }
+      }
+      sugBox.querySelector('#toggleArch').onclick=(ev)=>{ verArchivadas=!verArchivadas;
+        ev.target.textContent = verArchivadas?'Ver pendientes':'Ver archivadas'; loadSug(); };
+      loadSug();
 
       // ── Contenido de la sección Privado ──
       cont.appendChild(el(`<div class="section-title" style="padding-top:8px">Contenido privado</div>`));
