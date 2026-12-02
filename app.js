@@ -754,6 +754,10 @@ function openSugerenciaModal(info){
   const bg = el(`<div class="modal-bg"><div class="modal">
     <h3>Sugerencia a ${esc(info.title)}</h3>
     <textarea id="sText" placeholder="Escribe tu sugerencia u opinión…" style="min-height:120px"></textarea>
+    <label style="display:flex;align-items:center;gap:8px;font-size:14px;color:var(--on-var);margin-bottom:10px">
+      📎 Adjuntar archivo (opcional)
+      <input type="file" id="sFile" accept="image/*,application/pdf" style="flex:1">
+    </label>
     <div class="err" id="sErr"></div>
     <div class="modal-actions">
       <button class="btn btn-sec" id="sCancel">Cancelar</button>
@@ -772,11 +776,22 @@ function openSugerenciaModal(info){
     const btn = bg.querySelector('#sSend');
     btn.disabled=true; btn.innerHTML='<span class="spinner"></span>';
     try {
+      // Subir archivo adjunto si lo hay
+      let fileUrl=null, fileName=null, filePath=null;
+      const file = bg.querySelector('#sFile').files[0];
+      if (file) {
+        const prep = await prepareFile(file);
+        const safe = file.name.replace(/[^A-Za-z0-9._-]/g,'_');
+        filePath = `sugerencias/${crypto.randomUUID()}-${safe}`;
+        fileUrl = await SB.uploadFile(filePath, prep.blob, prep.type);
+        fileName = file.name;
+      }
       // 1) Guardar en sugerencias (para gestionarla luego en Privado)
       await SB.insert('content_items', {
         category:'sugerencias',
         title:`${info.title} · Matrícula ${Auth.matricula}`,
         body:text, uploader:Auth.matricula, date_text:nowStr(),
+        file_name:fileName, file_path:filePath, file_url:fileUrl,
       });
       // 2) Abrir WhatsApp / SMS al responsable si hay número configurado
       const c = contactoDe(info.cat);
@@ -983,6 +998,7 @@ route('privado', async () => {
             const row = el(`<div class="item">
               <div class="it-cat">${esc(r.title||'')}</div>
               <div class="it-body">${esc(r.body||'')}</div>
+              ${r.file_url?`<a class="it-file" href="${esc(r.file_url)}" target="_blank" rel="noopener">📎 ${esc(r.file_name||'Ver archivo')}</a>`:''}
               <div class="it-date">${esc(r.date_text||'')}</div>
               <div style="display:flex;gap:8px;margin-top:10px">
                 ${verArchivadas?'':`<button class="btn btn-sec arch" style="width:auto;padding:8px 14px;font-size:13px">Archivar</button>`}

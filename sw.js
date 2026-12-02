@@ -1,6 +1,6 @@
 // Service Worker: cachea el cascarón de la app para que abra offline.
 // Los datos (Supabase) siempre se piden a la red.
-const CACHE = 'usoembsa-v13';
+const CACHE = 'usoembsa-v14';
 const SHELL = ['./','./index.html','./app.js','./icons.js','./config.js',
                './manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install', e => {
