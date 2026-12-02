@@ -398,7 +398,11 @@ route('list', async (params) => {
   const customTitle = params?.title;
   // fromManage=true solo cuando se abre desde la zona Privado.
   const fromManage = params?.manage === true;
-  const isCustom = cat.startsWith('custom_');
+  // Carpeta personalizada = cualquier categoría que no sea una de las fijas
+  // (robusto: no depende de que la clave empiece por 'custom_').
+  const CATS_FIJAS = ['contactos','convenio','actas','pic','quejas','sugerencias','privado'];
+  const isCustom = !CATS_FIJAS.includes(cat) && !cat.startsWith('calendarios')
+                   && !COMISIONES.some(c=>c.cat===cat);
   const meta = CAT_META[cat] || { name: customTitle || cat.toUpperCase() };
   const titulo = customTitle || (meta.name.charAt(0)+meta.name.slice(1).toLowerCase());
 
