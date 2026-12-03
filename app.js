@@ -1151,28 +1151,46 @@ route('privado', async () => {
       </div>`);
       cont.appendChild(sugBox);
       const sugList = sugBox.querySelector('#sugList');
+      // Carpeta (comisión/DAC) a la que pertenece una sugerencia: prefijo del título.
+      const grupoDe = r => ((r.title||'').split(' · Matrícula')[0].trim()) || 'Otras';
+      const colorGrupo = t => (COMISIONES.find(c=>c.title===t)||{}).color || 'var(--rojo)';
+      const ordenGrupos = COMISIONES.map(c=>c.title);
+
+      function pintarSug(r){
+        const row = el(`<div class="item">
+          <div class="it-body">${esc(r.body||'')}</div>
+          ${r.file_url?`<a class="it-file" href="${esc(r.file_url)}" target="_blank" rel="noopener">📎 ${esc(r.file_name||'Ver archivo')}</a>`:''}
+          <div class="it-date">${esc((r.title||'').split(' · ')[1]||'')} · ${esc(r.date_text||'')}</div>
+          <div style="display:flex;gap:8px;margin-top:10px">
+            ${verArchivadas?'':`<button class="btn btn-sec arch" style="width:auto;padding:8px 14px;font-size:13px">Archivar</button>`}
+            <button class="btn desc" style="width:auto;padding:8px 14px;font-size:13px;background:var(--rojo)">Descartar</button>
+          </div></div>`);
+        const archBtn=row.querySelector('.arch');
+        if(archBtn) archBtn.onclick=async()=>{ try{ await SB.archiveItem(r.id); toast('Archivada'); loadSug(); }catch(e){ toast('Error'); } };
+        row.querySelector('.desc').onclick=async()=>{ if(!confirm('¿Descartar esta sugerencia? Se borra definitivamente.'))return;
+          try{ await SB.del('content_items',`id=eq.${r.id}`); toast('Descartada'); loadSug(); }catch(e){ toast('Error'); } };
+        sugList.appendChild(row);
+      }
+
       async function loadSug(){
         sugList.innerHTML='<div style="color:var(--on-var);font-size:14px">Cargando…</div>';
         try {
           const rows = await SB.getSugerencias(verArchivadas);
           sugList.innerHTML='';
           if(!rows.length){ sugList.appendChild(el(`<div style="color:var(--on-var);font-size:14px">${verArchivadas?'No hay sugerencias archivadas.':'No hay sugerencias pendientes.'}</div>`)); return; }
-          rows.forEach(r=>{
-            const row = el(`<div class="item">
-              <div class="it-cat">${esc(r.title||'')}</div>
-              <div class="it-body">${esc(r.body||'')}</div>
-              ${r.file_url?`<a class="it-file" href="${esc(r.file_url)}" target="_blank" rel="noopener">📎 ${esc(r.file_name||'Ver archivo')}</a>`:''}
-              <div class="it-date">${esc(r.date_text||'')}</div>
-              <div style="display:flex;gap:8px;margin-top:10px">
-                ${verArchivadas?'':`<button class="btn btn-sec arch" style="width:auto;padding:8px 14px;font-size:13px">Archivar</button>`}
-                <button class="btn desc" style="width:auto;padding:8px 14px;font-size:13px;background:var(--rojo)">Descartar</button>
-              </div>
-            </div>`);
-            const archBtn=row.querySelector('.arch');
-            if(archBtn) archBtn.onclick=async()=>{ try{ await SB.archiveItem(r.id); toast('Archivada'); loadSug(); }catch(e){ toast('Error'); } };
-            row.querySelector('.desc').onclick=async()=>{ if(!confirm('¿Descartar esta sugerencia? Se borra definitivamente.'))return;
-              try{ await SB.del('content_items',`id=eq.${r.id}`); toast('Descartada'); loadSug(); }catch(e){ toast('Error'); } };
-            sugList.appendChild(row);
+          // Agrupar por carpeta (comisión / DAC)
+          const grupos = {};
+          rows.forEach(r=>{ const g=grupoDe(r); (grupos[g]=grupos[g]||[]).push(r); });
+          const claves = Object.keys(grupos).sort((a,b)=>{
+            const ia=ordenGrupos.indexOf(a), ib=ordenGrupos.indexOf(b);
+            return (ia<0?99:ia)-(ib<0?99:ib) || a.localeCompare(b);
+          });
+          claves.forEach(g=>{
+            sugList.appendChild(el(`<div style="display:flex;align-items:center;gap:8px;margin:16px 0 6px">
+              <span style="width:11px;height:11px;border-radius:50%;background:${colorGrupo(g)};flex-shrink:0"></span>
+              <b style="font-size:14px">${esc(g)}</b>
+              <span style="color:var(--on-var);font-size:12px">(${grupos[g].length})</span></div>`));
+            grupos[g].forEach(pintarSug);
           });
         } catch(e){ sugList.innerHTML=`<div style="color:var(--on-var);font-size:14px">Error: ${esc(e.message)}</div>`; }
       }
