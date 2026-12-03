@@ -612,23 +612,27 @@ function openAddModal(cat, reload){
 }
 
 // Comprime imágenes a máx 1600px / JPEG antes de subir
+const MAX_ARCHIVO = 10*1024*1024; // 10 MB
+function tamLegible(b){ return b < 1024*1024 ? Math.round(b/1024)+' KB' : (b/1048576).toFixed(1)+' MB'; }
+
 async function prepareFile(file){
-  if (!file.type.startsWith('image/')) {
-    if (file.size > 5*1024*1024) throw new Error('Archivo muy grande (máx 5 MB)');
-    return { blob:file, type:file.type||'application/octet-stream' };
+  if (file.size > MAX_ARCHIVO) throw new Error('Archivo muy grande (máx 10 MB)');
+  // Si es imagen, intentar comprimir/redimensionar. Si no se puede
+  // (p. ej. HEIC de iPhone que el navegador no decodifica), subir el original.
+  if (file.type.startsWith('image/')) {
+    try {
+      const img = await new Promise((res,rej)=>{ const i=new Image();
+        i.onload=()=>res(i); i.onerror=()=>rej(new Error('decode')); i.src=URL.createObjectURL(file); });
+      const max=1600; let {width:w,height:h}=img;
+      if (Math.max(w,h)>max){ const r=max/Math.max(w,h); w=Math.round(w*r); h=Math.round(h*r); }
+      const cv=document.createElement('canvas'); cv.width=w; cv.height=h;
+      cv.getContext('2d').drawImage(img,0,0,w,h);
+      let blob = await new Promise(res=>cv.toBlob(res,'image/jpeg',0.85));
+      if (blob && blob.size > 2*1024*1024) blob = await new Promise(res=>cv.toBlob(res,'image/jpeg',0.6));
+      if (blob) return { blob, type:'image/jpeg' };
+    } catch(e){ /* no se pudo comprimir: se sube el original */ }
   }
-  const img = await new Promise((res,rej)=>{ const i=new Image();
-    i.onload=()=>res(i); i.onerror=rej; i.src=URL.createObjectURL(file); });
-  const max=1600; let {width:w,height:h}=img;
-  if (Math.max(w,h)>max){ const r=max/Math.max(w,h); w=Math.round(w*r); h=Math.round(h*r); }
-  const cv=document.createElement('canvas'); cv.width=w; cv.height=h;
-  cv.getContext('2d').drawImage(img,0,0,w,h);
-  const blob = await new Promise(res=>cv.toBlob(res,'image/jpeg',0.85));
-  if (blob.size > 2*1024*1024) {
-    const blob2 = await new Promise(res=>cv.toBlob(res,'image/jpeg',0.6));
-    return { blob:blob2, type:'image/jpeg' };
-  }
-  return { blob, type:'image/jpeg' };
+  return { blob:file, type:file.type||'application/octet-stream' };
 }
 
 // ─────────────────────────── Pantalla CONVENIO ──────────────────────────
@@ -835,10 +839,16 @@ function openSugerenciaModal(info){
   const bg = el(`<div class="modal-bg"><div class="modal">
     <h3>${esc(info.h3 || ('Sugerencia a ' + info.title))}</h3>
     <textarea id="sText" placeholder="${esc(info.ph || 'Escribe tu sugerencia u opinión…')}" style="min-height:120px"></textarea>
-    <label style="display:flex;align-items:center;gap:8px;font-size:14px;color:var(--on-var);margin-bottom:10px">
-      📎 Adjuntar archivo (opcional)
-      <input type="file" id="sFile" accept="image/*,application/pdf" style="flex:1">
-    </label>
+    <label for="sFile" class="btn btn-sec" style="display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;margin-bottom:8px">
+      📎 Adjuntar foto o archivo (opcional)</label>
+    <input type="file" id="sFile" accept="image/*,application/pdf" style="display:none">
+    <div id="sFileInfo" style="display:none;align-items:center;gap:10px;background:var(--surface-2);border:1px solid var(--outline);border-radius:12px;padding:8px 10px;margin-bottom:8px">
+      <img id="sThumb" style="display:none;width:44px;height:44px;border-radius:8px;object-fit:cover;flex-shrink:0">
+      <div id="sFileDesc" style="min-width:0;flex:1;font-size:13px;color:var(--on-bg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
+      <button type="button" id="sFileDel" style="border:0;background:transparent;color:var(--on-var);font-size:20px;line-height:1;flex-shrink:0">✕</button>
+    </div>
+    <div style="font-size:11.5px;color:var(--on-var);margin-bottom:8px">Máx. 10 MB. Las fotos se comprimen solas.</div>
+    <div id="sStatus" style="display:none;font-size:13px;margin-bottom:8px"></div>
     <div class="err" id="sErr"></div>
     <div class="modal-actions">
       <button class="btn btn-sec" id="sCancel">Cancelar</button>
@@ -850,36 +860,66 @@ function openSugerenciaModal(info){
   bg.onclick=e=>{ if(e.target===bg) close(); };
   bg.querySelector('#sCancel').onclick=close;
   bg.querySelector('#sText').focus();
+
+  const fileInput = bg.querySelector('#sFile');
+  const fileInfo  = bg.querySelector('#sFileInfo');
+  const thumb     = bg.querySelector('#sThumb');
+  const fileDesc  = bg.querySelector('#sFileDesc');
+  const status    = bg.querySelector('#sStatus');
+  const errBox    = bg.querySelector('#sErr');
+  const setStatus = (txt,color) => { status.style.display='block'; status.style.color=color||'var(--on-var)'; status.textContent=txt; };
+
+  // Al elegir archivo: validar tamaño y mostrar vista previa.
+  fileInput.onchange = () => {
+    errBox.textContent='';
+    const f = fileInput.files[0];
+    if (!f) { fileInfo.style.display='none'; return; }
+    if (f.size > MAX_ARCHIVO) {
+      errBox.textContent = `Esa foto ocupa ${tamLegible(f.size)}. El máximo es 10 MB.`;
+      fileInput.value=''; fileInfo.style.display='none'; return;
+    }
+    fileDesc.textContent = `${f.name} · ${tamLegible(f.size)}`;
+    fileInfo.style.display='flex';
+    if (f.type.startsWith('image/')) {
+      thumb.src = URL.createObjectURL(f); thumb.style.display='block';
+      thumb.onerror = () => { thumb.style.display='none'; }; // HEIC u otros que no se previsualizan
+    } else { thumb.style.display='none'; }
+  };
+  bg.querySelector('#sFileDel').onclick = () => { fileInput.value=''; fileInfo.style.display='none'; };
+
   bg.querySelector('#sSend').onclick = async () => {
     const text = bg.querySelector('#sText').value.trim();
-    const err = bg.querySelector('#sErr');
-    if (text.length < 3) { err.textContent='Escribe tu sugerencia.'; return; }
+    if (text.length < 3) { errBox.textContent='Escribe tu mensaje.'; return; }
     const btn = bg.querySelector('#sSend');
-    btn.disabled=true; btn.innerHTML='<span class="spinner"></span>';
+    const esDac = info.cat==='dac';
+    btn.disabled=true; btn.innerHTML='<span class="spinner"></span>'; errBox.textContent='';
     try {
-      // Subir archivo adjunto si lo hay
+      // 1) Subir archivo adjunto (si lo hay) y comprobar que queda guardado.
       let fileUrl=null, fileName=null, filePath=null;
-      const file = bg.querySelector('#sFile').files[0];
+      const file = fileInput.files[0];
       if (file) {
+        setStatus('⏳ Subiendo el archivo…');
         const prep = await prepareFile(file);
         const safe = file.name.replace(/[^A-Za-z0-9._-]/g,'_');
         filePath = `sugerencias/${crypto.randomUUID()}-${safe}`;
         fileUrl = await SB.uploadFile(filePath, prep.blob, prep.type);
         fileName = file.name;
+        setStatus('✅ Archivo guardado ('+tamLegible(prep.blob.size)+')', 'var(--verde)');
       }
-      // 1) Guardar en sugerencias (para gestionarla luego en Privado)
+      // 2) Guardar el mensaje (para gestionarlo luego en Privado).
       await SB.insert('content_items', {
         category:'sugerencias',
         title:`${info.title} · Matrícula ${Auth.matricula}`,
         body:text, uploader:Auth.matricula, date_text:nowStr(),
         file_name:fileName, file_path:filePath, file_url:fileUrl,
       });
-      // 2) Abrir WhatsApp / SMS al responsable si hay número configurado
+      setStatus(file ? '✅ Guardado (mensaje y archivo). Abriendo WhatsApp…' : '✅ Guardado. Abriendo WhatsApp…', 'var(--verde)');
+      // 3) Abrir WhatsApp / SMS al responsable si hay número configurado.
       const c = contactoDe(info.cat);
-      const esDac = info.cat==='dac';
       const msg = (esDac
         ? `Problema reportado a DAC (app USO emb):\n\n${text}\n\n— Matrícula ${Auth.matricula}`
         : `Sugerencia para ${info.title} (app USO emb):\n\n${text}\n\n— Matrícula ${Auth.matricula}`);
+      await new Promise(r=>setTimeout(r, 1100)); // que dé tiempo a ver el "Guardado"
       if (c.whatsapp) {
         const num = c.whatsapp.replace(/\D/g,'');
         const url = (c.via==='sms')
@@ -889,7 +929,8 @@ function openSugerenciaModal(info){
       }
       toast(esDac ? 'Problema reportado. ¡Gracias!' : 'Sugerencia enviada. ¡Gracias!'); close();
     } catch(e){
-      err.textContent='Error al enviar: '+e.message; btn.disabled=false; btn.textContent='Enviar';
+      setStatus('', 'var(--on-var)'); status.style.display='none';
+      errBox.textContent='Error al enviar: '+e.message; btn.disabled=false; btn.textContent='Enviar';
     }
   };
 }
