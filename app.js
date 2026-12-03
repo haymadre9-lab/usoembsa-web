@@ -66,6 +66,20 @@ const SB = {
     const rows = await this.select('content_items', `category=eq.${cat}&select=*&order=created_at.desc`);
     return rows.filter(r => !r.archived);
   },
+  // NOTICIAS: contenido añadido en las últimas 48 h (de cualquier sección),
+  // menos las sugerencias privadas, lo archivado y lo ocultado a mano.
+  async getNoticias(){
+    const cutoff = new Date(Date.now() - 2*24*3600*1000).toISOString();
+    const rows = await this.select('content_items',
+      `created_at=gte.${cutoff}&select=*&order=created_at.desc&limit=40`);
+    const OCULTAS = ['sugerencias','privado'];
+    return rows.filter(r => !OCULTAS.includes(r.category) && !r.archived && !r.news_hidden);
+  },
+  async hideFromNews(id){ return this.update('content_items', `id=eq.${id}`, { news_hidden:true }); },
+  async addNoticia(title, body){
+    return this.insert('content_items',
+      { category:'noticias', title, body, uploader:(typeof Auth!=='undefined'?Auth.matricula:''), date_text:nowStr() });
+  },
   async rpc(fn, payload) {
     const url = `${CFG.SUPABASE_URL}/rest/v1/rpc/${fn}`;
     const r = await fetch(url, { method: 'POST', headers: this.headers(), body: JSON.stringify(payload) });
@@ -194,6 +208,7 @@ const CAT_META = {
   com_empleo:{name:'COMISIÓN DE EMPLEO',icon:'empleo',color:'#2E7D32'},
   cssl:{name:'CSSL',icon:'cssl',color:'#C62828'},
   dac:{name:'DAC',icon:'dac',color:'#F9A825'},
+  noticias:{name:'NOTICIA',icon:'noticias',color:'#E53935'},
 };
 function comisionTitle(cat){ return (COMISIONES.find(c=>c.cat===cat)||{}).title || (CAT_META[cat]||{name:cat}).name; }
 
@@ -347,9 +362,11 @@ route('main', async () => {
   });
 
   // Carpetas personalizadas (creadas desde Privado). Visibles para todos.
+  const folderMap = {};
   try {
     const folders = await SB.getFolders();
     folders.forEach(f => {
+      folderMap[f.cat_key] = f.title;
       const card = el(`<button class="card" style="color:var(--gris)">
         ${folderIcon(f.title)}<div class="label">${esc(f.title)}</div></button>`);
       card.onclick = () => go('list', { cat:f.cat_key, title:f.title });
@@ -357,44 +374,94 @@ route('main', async () => {
     });
   } catch(e){ console.warn('folders', e); }
 
-  // Actividad reciente
+  // Noticias (contenido añadido en las últimas 48 h)
   try {
     const recent = await loadRecent();
     if (recent.length) {
       const wrap = node.querySelector('#recentWrap');
-      wrap.appendChild(el(`<div class="section-title">Última actividad</div>`));
+      wrap.appendChild(el(`<div class="section-title">Noticias</div>`));
       const row = el(`<div class="recent"></div>`);
       recent.forEach(({cat,item}) => {
-        const c = el(`<div class="recent-card">${ICONS[catIcon(cat)]}
+        const esCustom = folderMap[cat] !== undefined;
+        const label = (cat==='noticias') ? 'NOTICIA'
+                     : esCustom ? folderMap[cat].toUpperCase() : catLabel(cat);
+        const iconSvg = (cat==='noticias') ? ICONS.noticias
+                       : esCustom ? folderIcon(folderMap[cat]) : ICONS[catIcon(cat)];
+        const color = (CAT_META[cat]||CAT_META[cat.replace(/_.*/,'')]||{}).color || 'var(--rojo)';
+        const c = el(`<div class="recent-card">${iconSvg}
           <div style="min-width:0">
-            <div class="rc-cat" style="color:${(CAT_META[cat.replace(/_.*/,'')]||{}).color||'var(--rojo)'}">${catLabel(cat)}</div>
+            <div class="rc-cat" style="color:${color}">${esc(label)}</div>
             <div class="rc-title">${esc(item.title||'(sin título)')}</div>
             <div class="rc-date">${esc(item.date_text||'')}</div>
           </div></div>`);
         c.onclick = () => {
+          if(cat==='noticias') return openNoticiaModal(item);
           if(cat.startsWith('calendarios')) return go('calendarios');
           if(cat==='convenio') return go('convenio');
           if(COMISIONES.some(x=>x.cat===cat)) return go('comision',{cat});
+          if(esCustom) return go('list',{cat,title:folderMap[cat]});
           go('list',{cat});
         };
         row.appendChild(c);
       });
       wrap.appendChild(row);
     }
-  } catch(e){ console.warn('recent', e); }
+  } catch(e){ console.warn('noticias', e); }
 });
 
-async function loadRecent(){
-  const cats = ['comite','com_trafico','com_lineas','com_empleo','cssl','dac','contactos'];
-  const all = [];
-  for (const cat of cats) {
+// Lee una noticia manual (sin carpeta) en un recuadro.
+function openNoticiaModal(item){
+  const fileLink = item.file_url
+    ? `<a href="${esc(item.file_url)}" target="_blank" class="btn btn-sec" style="margin-top:12px;display:inline-flex;text-decoration:none">📎 ${esc(item.file_name||'Ver archivo')}</a>` : '';
+  const bg = el(`<div class="modal-bg"><div class="modal">
+    <h3>${esc(item.title||'Noticia')}</h3>
+    <div style="color:var(--on-bg);font-size:15px;line-height:1.5;white-space:pre-wrap">${esc(item.body||'')}</div>
+    ${fileLink}
+    <div class="rc-date" style="margin-top:12px;color:var(--on-var)">${esc(item.date_text||'')}</div>
+    <div class="modal-actions"><button class="btn" id="nClose">Cerrar</button></div>
+  </div></div>`);
+  document.body.appendChild(bg);
+  const close=()=>bg.remove();
+  bg.onclick=e=>{ if(e.target===bg) close(); };
+  bg.querySelector('#nClose').onclick=close;
+}
+
+// Publica una noticia suelta (solo aparece en Noticias, 2 días).
+function openAddNoticiaModal(onDone){
+  const bg = el(`<div class="modal-bg"><div class="modal">
+    <h3>Añadir noticia</h3>
+    <input id="nTitle" placeholder="Título del aviso" style="margin-bottom:10px">
+    <textarea id="nBody" placeholder="Texto de la noticia (opcional)…" style="min-height:100px"></textarea>
+    <div class="err" id="nErr"></div>
+    <div class="modal-actions">
+      <button class="btn btn-sec" id="nCancel">Cancelar</button>
+      <button class="btn" id="nSave">Publicar</button>
+    </div>
+  </div></div>`);
+  document.body.appendChild(bg);
+  const close=()=>bg.remove();
+  bg.onclick=e=>{ if(e.target===bg) close(); };
+  bg.querySelector('#nCancel').onclick=close;
+  bg.querySelector('#nTitle').focus();
+  bg.querySelector('#nSave').onclick = async () => {
+    const title = bg.querySelector('#nTitle').value.trim();
+    const body = bg.querySelector('#nBody').value.trim();
+    const err = bg.querySelector('#nErr');
+    if (title.length < 2) { err.textContent='Escribe un título.'; return; }
+    const btn = bg.querySelector('#nSave');
+    btn.disabled=true; btn.innerHTML='<span class="spinner"></span>';
     try {
-      const rows = (await SB.selectActive(cat)).slice(0,3);
-      rows.forEach(r => all.push({ cat, item:r, ts:r.created_at }));
-    } catch(e){}
-  }
-  all.sort((a,b)=> (b.ts||'').localeCompare(a.ts||''));
-  return all.slice(0,5);
+      await SB.addNoticia(title, body);
+      toast('Noticia publicada'); close(); onDone && onDone();
+    } catch(e){ err.textContent='Error al publicar.'; btn.disabled=false; btn.textContent='Publicar'; }
+  };
+}
+
+async function loadRecent(){
+  try {
+    const rows = await SB.getNoticias();
+    return rows.slice(0,15).map(r => ({ cat:r.category, item:r }));
+  } catch(e){ console.warn('noticias', e); return []; }
 }
 
 // ─────────────────────────── Pantalla LISTA genérica ────────────────────
@@ -877,6 +944,44 @@ route('privado', async () => {
       const info = el(`<div style="padding:14px 16px 0;color:var(--on-var);font-size:14px">
         ✅ Modo gestión activo. Ya puedes añadir y borrar contenido en todas las secciones.</div>`);
       cont.appendChild(info);
+
+      // ── Editor de NOTICIAS ──
+      const noticiasBox = el(`<div style="padding:16px 16px 0">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+          <b style="font-size:16px">Noticias</b>
+          <button id="newNoticia" class="btn" style="width:auto;padding:8px 16px;font-size:14px">＋ Añadir noticia</button>
+        </div>
+        <div style="color:var(--on-var);font-size:13px;margin-bottom:10px">
+          Lo añadido en cualquier sección sale aquí durante 2 días y luego desaparece solo (no de su carpeta). Puedes quitar algo de Noticias o publicar un aviso suelto.</div>
+        <div id="noticiasList"></div>
+      </div>`);
+      cont.appendChild(noticiasBox);
+      noticiasBox.querySelector('#newNoticia').onclick = () => openAddNoticiaModal(reload);
+      try {
+        const nots = await SB.getNoticias();
+        const nl = noticiasBox.querySelector('#noticiasList');
+        if (!nots.length) {
+          nl.appendChild(el(`<div style="color:var(--on-var);font-size:14px">No hay nada en Noticias ahora mismo.</div>`));
+        } else {
+          nots.forEach(n => {
+            const et = (n.category==='noticias') ? 'NOTICIA'
+                      : (CAT_META[n.category]||{name:(n.category||'').toUpperCase()}).name;
+            const row = el(`<div class="item" style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;gap:10px">
+              <div style="min-width:0;flex:1">
+                <div class="rc-cat" style="color:var(--rojo);font-size:12px">${esc(et)}</div>
+                <div class="rc-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(n.title||'(sin título)')}</div>
+                <div class="rc-date" style="color:var(--on-var);font-size:12px">${esc(n.date_text||'')}</div>
+              </div>
+              <button class="btn btn-sec quitarNot" style="width:auto;padding:8px 14px;font-size:13px;flex-shrink:0">Quitar</button>
+            </div>`);
+            row.querySelector('.quitarNot').onclick = async () => {
+              try { await SB.hideFromNews(n.id); toast('Quitado de Noticias'); reload(); }
+              catch(e){ toast('Error'); }
+            };
+            nl.appendChild(row);
+          });
+        }
+      } catch(e){ console.warn('noticias priv', e); }
 
       // ── Gestor de carpetas de inicio ──
       const folderBox = el(`<div style="padding:16px">

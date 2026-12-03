@@ -131,6 +131,20 @@ window.ICONS = {
     <circle cx="24" cy="12.5" r="2.4" fill="#FFF3E0"/><circle cx="24" cy="12.5" r="2.4" fill="#000" opacity=".06"/>
   </svg>`,
 
+  noticias: `<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="nwHorn" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF7A7A"/><stop offset=".5" stop-color="#E53935"/><stop offset="1" stop-color="#A3140F"/></linearGradient>
+      <linearGradient id="nwHandle" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFCA28"/><stop offset="1" stop-color="#C79100"/></linearGradient>
+    </defs>
+    <ellipse cx="24" cy="43.5" rx="15" ry="2.2" fill="#000" opacity=".3"/>
+    <path fill="#FFD54F" opacity=".9" d="M35 9l3-3M38 15h4M35 21l3 3" stroke="#FFC107" stroke-width="2.4" stroke-linecap="round"/>
+    <path fill="url(#nwHorn)" d="M9 19.5l15-6.5c1-.5 2 .3 2 1.4v18.2c0 1.1-1 1.9-2 1.4l-15-6.5z"/>
+    <path fill="#000" opacity=".12" d="M24 13v26c1 .5 2-.3 2-1.4V14.4c0-1.1-1-1.9-2-1.4z"/>
+    <rect x="4.5" y="18.5" width="6.5" height="11" rx="2" fill="#6D4C41"/>
+    <path fill="url(#nwHandle)" d="M12 29l5 2 -1.6 9.2c-.2 1.1-1.2 1.8-2.3 1.6l-1.4-.25c-1.1-.2-1.8-1.2-1.6-2.3z"/>
+    <path fill="#fff" opacity=".28" d="M9 19.6l14.6-6.3c.5-.2 1 0 1.3.4L9 20.3z"/>
+  </svg>`,
+
   contactos: `<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
     <defs>
       <linearGradient id="coCover" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#34D0C2"/><stop offset="1" stop-color="#00695C"/></linearGradient>
