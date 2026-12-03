@@ -216,18 +216,59 @@ a{color:var(--azul)}
 
 /* Resaltado de búsqueda */
 mark.hl{background:#FFE94D;color:#000;border-radius:3px;padding:0 2px;font-weight:600}
+#updateBar{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(140%);
+  display:flex;align-items:center;gap:14px;z-index:9999;max-width:min(92vw,560px);
+  background:linear-gradient(180deg,#2e2239,#241a2e);color:#F4ECF5;
+  border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:12px 14px;
+  box-shadow:0 10px 30px rgba(0,0,0,.55);transition:transform .32s cubic-bezier(.22,.9,.3,1)}
+#updateBar.show{transform:translateX(-50%) translateY(0)}
+#updateBar span{font-size:14px;flex:1}
+#updateBar button{border:0;border-radius:10px;padding:9px 16px;font-weight:700;font-size:14px;
+  background:#E53935;color:#fff;box-shadow:0 4px 0 #9A0007}
+#updateBar button:active{transform:translateY(3px);box-shadow:0 1px 0 #9A0007}
 </style>
 </head>
 <body>
 <div id="app"><div class="loading-full"><div class="spinner dark"></div></div></div>
 <div id="toast"></div>
+<div id="updateBar"><span>🔄 Nueva versión disponible</span><button id="updateBtn">Actualizar</button></div>
 
 <script src="config.js"></script>
 <script src="icons.js"></script>
 <script src="app.js"></script>
 <script>
 if('serviceWorker' in navigator){
-  navigator.serviceWorker.register('sw.js').catch(e=>console.warn('SW:',e));
+  let barMostrada = false, recargando = false;
+  const teniaControl = !!navigator.serviceWorker.controller;
+  function mostrarAviso(worker){
+    if (barMostrada) return; barMostrada = true;
+    const bar = document.getElementById('updateBar');
+    bar.classList.add('show');
+    document.getElementById('updateBtn').onclick = () => {
+      if (worker) worker.postMessage('SKIP_WAITING');
+      recargando = true; location.reload();
+    };
+  }
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    // ¿ya hay una versión esperando al entrar?
+    if (reg.waiting && navigator.serviceWorker.controller) mostrarAviso(reg.waiting);
+    // nueva versión detectada mientras la app está abierta
+    reg.addEventListener('updatefound', () => {
+      const nuevo = reg.installing;
+      if (!nuevo) return;
+      nuevo.addEventListener('statechange', () => {
+        if (nuevo.state === 'installed' && navigator.serviceWorker.controller) mostrarAviso(nuevo);
+      });
+    });
+    // comprobar al abrir y cada vez que se vuelve a la app (PWA en móvil)
+    const comprobar = () => { if (document.visibilityState === 'visible') reg.update().catch(()=>{}); };
+    comprobar();
+    document.addEventListener('visibilitychange', comprobar);
+  }).catch(e=>console.warn('SW:',e));
+  // si el SW nuevo toma el control, recarga una sola vez para mostrar lo último
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!teniaControl || recargando) return; recargando = true; location.reload();
+  });
 }
 </script>
 </body>
