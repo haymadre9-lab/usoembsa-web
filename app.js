@@ -190,6 +190,8 @@ const COMISIONES = [
 const MENU = [
   { cat:'convenio',   title:'Convenio',       icon:'convenio',   color:'var(--azul)' },
   { cat:'calendarios',title:'Calendarios 2027',icon:'calendarios',color:'var(--verde)' },
+  { cat:'manual_turnos', title:'App Calendario de turnos', img:'manuales/turnos-calc.png',
+    color:'#C62828', url:'manuales/Guia_Turnos_Calc_EMB.pdf' },
   ...COMISIONES.map(c => ({ cat:c.cat, title:c.title, icon:c.icon, color:c.color, comision:true })),
   { cat:'contactos',  title:'Contactos',      icon:'contactos',  color:'var(--teal)' },
   { cat:'privado',    title:'Privado',        icon:'privado',    color:'var(--gris)', auth:true },
@@ -348,8 +350,11 @@ route('main', async () => {
   const grid = node.querySelector('#grid');
   const items = MENU.filter(m => !m.adminOnly || Auth.isAdmin);
   items.forEach(m => {
+    const ico = m.img
+      ? `<img src="${m.img}" alt="" style="width:68px;height:68px;border-radius:16px;object-fit:cover;filter:drop-shadow(0 3px 4px rgba(0,0,0,.5))">`
+      : ICONS[m.icon];
     const card = el(`<button class="card" style="color:${m.color}">
-      ${ICONS[m.icon]}<div class="label">${esc(m.title)}</div></button>`);
+      ${ico}<div class="label">${esc(m.title)}</div></button>`);
     card.onclick = () => {
       if (m.url) { window.open(m.url,'_blank') || (location.href = m.url); return; }
       if (m.cat==='privado') return go('privado');
