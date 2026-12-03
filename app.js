@@ -167,6 +167,10 @@ const COMISIONES = [
   { cat:'com_lineas',  title:'Comisión Líneas',     icon:'lineas',  color:'#F57C00' },
   { cat:'com_empleo',  title:'Comisión de Empleo',  icon:'empleo',  color:'#2E7D32' },
   { cat:'cssl',        title:'CSSL',                icon:'cssl',    color:'#C62828' },
+  { cat:'dac',         title:'DAC',                 icon:'dac',     color:'#F9A825',
+    btn:'🛠️ Reportar un problema',
+    h3:'Reportar a DAC',
+    ph:'Describe el problema: bache, marquesina sin luz, parada en mal estado, incidencia del día a día…' },
 ];
 
 const MENU = [
@@ -189,6 +193,7 @@ const CAT_META = {
   com_lineas:{name:'COMISIÓN LÍNEAS',icon:'lineas',color:'#F57C00'},
   com_empleo:{name:'COMISIÓN DE EMPLEO',icon:'empleo',color:'#2E7D32'},
   cssl:{name:'CSSL',icon:'cssl',color:'#C62828'},
+  dac:{name:'DAC',icon:'dac',color:'#F9A825'},
 };
 function comisionTitle(cat){ return (COMISIONES.find(c=>c.cat===cat)||{}).title || (CAT_META[cat]||{name:cat}).name; }
 
@@ -380,7 +385,7 @@ route('main', async () => {
 });
 
 async function loadRecent(){
-  const cats = ['comite','com_trafico','com_lineas','com_empleo','cssl','contactos'];
+  const cats = ['comite','com_trafico','com_lineas','com_empleo','cssl','dac','contactos'];
   const all = [];
   for (const cat of cats) {
     try {
@@ -735,7 +740,7 @@ route('comision', async (params) => {
       // Botón de enviar sugerencia (todos)
       const sugBox = el(`<div style="padding:16px">
         <button class="btn" id="sugBtn" style="display:flex;align-items:center;justify-content:center;gap:8px">
-          ✉️ Enviar sugerencia u opinión</button>
+          ${esc(info.btn || '✉️ Enviar sugerencia u opinión')}</button>
       </div>`);
       cont.appendChild(sugBox);
       sugBox.querySelector('#sugBtn').onclick = () => openSugerenciaModal(info);
@@ -756,8 +761,8 @@ route('comision', async (params) => {
 // Modal: enviar sugerencia a una comisión (se guarda + abre WhatsApp/SMS)
 function openSugerenciaModal(info){
   const bg = el(`<div class="modal-bg"><div class="modal">
-    <h3>Sugerencia a ${esc(info.title)}</h3>
-    <textarea id="sText" placeholder="Escribe tu sugerencia u opinión…" style="min-height:120px"></textarea>
+    <h3>${esc(info.h3 || ('Sugerencia a ' + info.title))}</h3>
+    <textarea id="sText" placeholder="${esc(info.ph || 'Escribe tu sugerencia u opinión…')}" style="min-height:120px"></textarea>
     <label style="display:flex;align-items:center;gap:8px;font-size:14px;color:var(--on-var);margin-bottom:10px">
       📎 Adjuntar archivo (opcional)
       <input type="file" id="sFile" accept="image/*,application/pdf" style="flex:1">
@@ -799,7 +804,10 @@ function openSugerenciaModal(info){
       });
       // 2) Abrir WhatsApp / SMS al responsable si hay número configurado
       const c = contactoDe(info.cat);
-      const msg = `Sugerencia para ${info.title} (app USO emb):\n\n${text}\n\n— Matrícula ${Auth.matricula}`;
+      const esDac = info.cat==='dac';
+      const msg = (esDac
+        ? `Problema reportado a DAC (app USO emb):\n\n${text}\n\n— Matrícula ${Auth.matricula}`
+        : `Sugerencia para ${info.title} (app USO emb):\n\n${text}\n\n— Matrícula ${Auth.matricula}`);
       if (c.whatsapp) {
         const num = c.whatsapp.replace(/\D/g,'');
         const url = (c.via==='sms')
@@ -807,7 +815,7 @@ function openSugerenciaModal(info){
           : `https://wa.me/${num}?text=${encodeURIComponent(msg)}`;
         window.open(url, '_blank');
       }
-      toast('Sugerencia enviada. ¡Gracias!'); close();
+      toast(esDac ? 'Problema reportado. ¡Gracias!' : 'Sugerencia enviada. ¡Gracias!'); close();
     } catch(e){
       err.textContent='Error al enviar: '+e.message; btn.disabled=false; btn.textContent='Enviar';
     }

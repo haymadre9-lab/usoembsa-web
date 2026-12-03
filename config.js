@@ -29,5 +29,6 @@ window.USOEMBSA_CONFIG = {
     com_lineas:  { whatsapp: "", via: "whatsapp", nombre: "" },
     com_empleo:  { whatsapp: "", via: "whatsapp", nombre: "" },
     cssl:        { whatsapp: "", via: "whatsapp", nombre: "" },
+    dac:         { whatsapp: "", via: "whatsapp", nombre: "" },
   },
 };

@@ -115,6 +115,22 @@ window.ICONS = {
     <path fill="#000" opacity=".08" d="M21 15h6v6.2h6.2v6H27V33.5h-6z"/>
   </svg>`,
 
+  dac: `<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="dacCone" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFA726"/><stop offset=".5" stop-color="#FB6D00"/><stop offset="1" stop-color="#C43E00"/></linearGradient>
+      <linearGradient id="dacBase" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFB74D"/><stop offset="1" stop-color="#B64400"/></linearGradient>
+    </defs>
+    <ellipse cx="24" cy="43.5" rx="16" ry="2.4" fill="#000" opacity=".3"/>
+    <path fill="url(#dacBase)" d="M8 40.5c0-1.6 7.2-2.6 16-2.6s16 1 16 2.6-7.2 2.8-16 2.8-16-1.2-16-2.8z"/>
+    <path fill="#8A3200" opacity=".5" d="M9 39.4c2.5-1 8-1.6 15-1.6s12.5.6 15 1.6c-2.6 1.1-8.4 1.8-15 1.8s-12.4-.7-15-1.8z"/>
+    <path fill="url(#dacCone)" d="M24 5.5c1 0 1.7.6 2 1.6l7.6 30.2c-2.7.7-6.1 1.1-9.6 1.1s-6.9-.4-9.6-1.1L22 7.1c.3-1 1-1.6 2-1.6z"/>
+    <path fill="#fff" opacity=".28" d="M22.3 6.6c.3-.7.9-1.1 1.7-1.1v33.9c-1.9 0-3.8-.12-5.6-.36z"/>
+    <path fill="#F5F5F5" d="M19.2 20.4l9.6 0 1.5 6-12.6 0z"/>
+    <path fill="#F5F5F5" d="M16.7 30.2l14.6 0 1.4 5.6c-2.6.6-5.6.9-8.7.9s-6.1-.3-8.7-.9z"/>
+    <path fill="#000" opacity=".12" d="M30.3 26.4l-1.5-6 .0 0 1.5 6zM32.7 35.8l-1.4-5.6 .0 0 1.4 5.6z"/>
+    <circle cx="24" cy="12.5" r="2.4" fill="#FFF3E0"/><circle cx="24" cy="12.5" r="2.4" fill="#000" opacity=".06"/>
+  </svg>`,
+
   contactos: `<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
     <defs>
       <linearGradient id="coCover" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#34D0C2"/><stop offset="1" stop-color="#00695C"/></linearGradient>
