@@ -1147,6 +1147,7 @@ route('privado', async () => {
           <b style="font-size:16px">Sugerencias recibidas</b>
           <button id="toggleArch" class="btn btn-sec" style="width:auto;padding:8px 14px;font-size:13px">Ver archivadas</button>
         </div>
+        <div id="sugChips" style="display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:4px"></div>
         <div id="sugList"></div>
       </div>`);
       cont.appendChild(sugBox);
@@ -1155,6 +1156,10 @@ route('privado', async () => {
       const grupoDe = r => ((r.title||'').split(' · Matrícula')[0].trim()) || 'Otras';
       const colorGrupo = t => (COMISIONES.find(c=>c.title===t)||{}).color || 'var(--rojo)';
       const ordenGrupos = COMISIONES.map(c=>c.title);
+      const corto = t => t.replace(/^Comisión de /,'').replace(/^Comisión /,'');
+      const miniCarpeta = c => `<svg width="15" height="15" viewBox="0 0 24 24" style="flex-shrink:0"><path fill="${c}" d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`;
+      const sugChips = sugBox.querySelector('#sugChips');
+      let cacheAll = null, grupoSel = null;
 
       function pintarSug(r){
         const row = el(`<div class="item">
@@ -1172,30 +1177,55 @@ route('privado', async () => {
         sugList.appendChild(row);
       }
 
+      function dibujar(){
+        const pend = cacheAll.filter(r=>!r.archived);
+        const arch = cacheAll.filter(r=>!!r.archived);
+        sugBox.querySelector('#toggleArch').textContent =
+          verArchivadas ? `Ver pendientes (${pend.length})` : `Ver archivadas (${arch.length})`;
+        const vista = verArchivadas ? arch : pend;
+        // Agrupar
+        const grupos = {};
+        vista.forEach(r=>{ const g=grupoDe(r); (grupos[g]=grupos[g]||[]).push(r); });
+        const claves = Object.keys(grupos).sort((a,b)=>{
+          const ia=ordenGrupos.indexOf(a), ib=ordenGrupos.indexOf(b);
+          return (ia<0?99:ia)-(ib<0?99:ib) || a.localeCompare(b);
+        });
+        // Carpetas-chip con color y contador
+        sugChips.innerHTML='';
+        if (claves.length){
+          const mkChip = (g, label, color, n, sel) => {
+            const chip = el(`<button style="display:inline-flex;align-items:center;gap:6px;padding:7px 11px;border-radius:999px;white-space:nowrap;font-size:13px;
+              border:1.5px solid ${sel?color:'var(--outline)'};background:${sel?`color-mix(in srgb, ${color} 22%, var(--surface-2))`:'var(--surface-2)'};color:var(--on-bg)">
+              ${g?miniCarpeta(color):''}<span>${esc(label)}</span>
+              <span style="background:${color};color:#fff;border-radius:999px;padding:0 7px;font-size:12px;font-weight:700;min-width:18px;text-align:center">${n}</span></button>`);
+            chip.onclick=()=>{ grupoSel = (grupoSel===g)?null:g; dibujar(); };
+            sugChips.appendChild(chip);
+          };
+          mkChip(null, 'Todas', 'var(--rojo)', vista.length, grupoSel===null);
+          claves.forEach(g=> mkChip(g, corto(g), colorGrupo(g), grupos[g].length, grupoSel===g));
+        }
+        // Lista (filtrada por carpeta si hay una seleccionada)
+        sugList.innerHTML='';
+        if(!vista.length){ sugList.appendChild(el(`<div style="color:var(--on-var);font-size:14px">${verArchivadas?'No hay sugerencias archivadas.':'No hay sugerencias pendientes.'}</div>`)); return; }
+        const mostrar = (grupoSel && claves.includes(grupoSel)) ? [grupoSel] : claves;
+        mostrar.forEach(g=>{
+          sugList.appendChild(el(`<div style="display:flex;align-items:center;gap:8px;margin:16px 0 6px">
+            <span style="width:11px;height:11px;border-radius:50%;background:${colorGrupo(g)};flex-shrink:0"></span>
+            <b style="font-size:14px">${esc(g)}</b>
+            <span style="color:var(--on-var);font-size:12px">(${grupos[g].length})</span></div>`));
+          grupos[g].forEach(pintarSug);
+        });
+      }
+
       async function loadSug(){
-        sugList.innerHTML='<div style="color:var(--on-var);font-size:14px">Cargando…</div>';
+        sugChips.innerHTML=''; sugList.innerHTML='<div style="color:var(--on-var);font-size:14px">Cargando…</div>';
         try {
-          const rows = await SB.getSugerencias(verArchivadas);
-          sugList.innerHTML='';
-          if(!rows.length){ sugList.appendChild(el(`<div style="color:var(--on-var);font-size:14px">${verArchivadas?'No hay sugerencias archivadas.':'No hay sugerencias pendientes.'}</div>`)); return; }
-          // Agrupar por carpeta (comisión / DAC)
-          const grupos = {};
-          rows.forEach(r=>{ const g=grupoDe(r); (grupos[g]=grupos[g]||[]).push(r); });
-          const claves = Object.keys(grupos).sort((a,b)=>{
-            const ia=ordenGrupos.indexOf(a), ib=ordenGrupos.indexOf(b);
-            return (ia<0?99:ia)-(ib<0?99:ib) || a.localeCompare(b);
-          });
-          claves.forEach(g=>{
-            sugList.appendChild(el(`<div style="display:flex;align-items:center;gap:8px;margin:16px 0 6px">
-              <span style="width:11px;height:11px;border-radius:50%;background:${colorGrupo(g)};flex-shrink:0"></span>
-              <b style="font-size:14px">${esc(g)}</b>
-              <span style="color:var(--on-var);font-size:12px">(${grupos[g].length})</span></div>`));
-            grupos[g].forEach(pintarSug);
-          });
+          cacheAll = await SB.select('content_items','category=eq.sugerencias&select=*&order=created_at.desc');
+          grupoSel = null; dibujar();
         } catch(e){ sugList.innerHTML=`<div style="color:var(--on-var);font-size:14px">Error: ${esc(e.message)}</div>`; }
       }
-      sugBox.querySelector('#toggleArch').onclick=(ev)=>{ verArchivadas=!verArchivadas;
-        ev.target.textContent = verArchivadas?'Ver pendientes':'Ver archivadas'; loadSug(); };
+      sugBox.querySelector('#toggleArch').onclick=()=>{ verArchivadas=!verArchivadas; grupoSel=null;
+        if(cacheAll) dibujar(); else loadSug(); };
       loadSug();
 
       // ── Contenido de la sección Privado ──

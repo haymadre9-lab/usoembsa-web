@@ -2,7 +2,7 @@
 // Código (HTML/JS/CSS) -> network-first: al reabrir con datos SIEMPRE baja lo último.
 // Imágenes/estáticos -> cache-first (rápido). Offline: todo tira de caché.
 // Datos de Supabase: nunca se cachean, siempre a la red.
-const CACHE = 'usoembsa-v20';
+const CACHE = 'usoembsa-v21';
 const SHELL = ['./','./index.html','./app.js','./icons.js','./config.js',
                './manifest.webmanifest','./icon-192.png','./icon-512.png'];
 
