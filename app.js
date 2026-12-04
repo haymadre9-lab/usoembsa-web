@@ -584,11 +584,30 @@ function renderItem(r, cat, reload, highlight='', forceDelete=null){
   const puedeBorrar = (forceDelete !== null) ? forceDelete : canDelete(cat);
   const titleHtml = highlight ? highlightText(r.title||'(sin título)', highlight) : esc(r.title||'(sin título)');
   const bodyHtml  = highlight ? highlightText(r.body||'', highlight) : esc(r.body||'');
+  // En Contactos: detectar teléfono(s) y email para llamar/escribir directo.
+  let acciones = '';
+  if (cat === 'contactos') {
+    const texto = `${r.title||''} ${r.body||''}`;
+    // Preferir los campos nuevos; si no, detectar en el texto (contactos antiguos).
+    const email = r.email || (texto.match(/[\w.+-]+@[\w-]+\.[\w.-]+/) || [])[0];
+    const tels = r.phone
+      ? [r.phone.replace(/[^\d+]/g,'')]
+      : [...new Set((texto.match(/\+?\d[\d ().-]{7,}\d/g) || [])
+          .map(s => s.replace(/[^\d+]/g,''))
+          .filter(n => n.replace(/\D/g,'').length >= 9 && n.replace(/\D/g,'').length <= 15))];
+    const estilo = 'width:auto;padding:9px 14px;font-size:14px;text-decoration:none;display:inline-flex;align-items:center;gap:6px';
+    const btns = [];
+    tels.forEach(n => btns.push(`<a class="btn btn-sec" href="tel:${n}" style="${estilo}">📞 Llamar${tels.length>1?' '+esc(n):''}</a>`));
+    if (email) btns.push(`<a class="btn btn-sec" href="mailto:${esc(email)}" style="${estilo}">✉️ Email</a>`);
+    if (btns.length) acciones = `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">${btns.join('')}</div>`;
+  }
   const item = el(`<div class="item">
     ${puedeBorrar?`<button class="it-del">Borrar</button>`:''}
+    ${puedeBorrar?`<button class="it-edit">Editar</button>`:''}
     <div class="it-cat">${catLabel(cat)}</div>
     <div class="it-title">${titleHtml}</div>
     ${r.body?`<div class="it-body">${bodyHtml}</div>`:''}
+    ${acciones}
     ${r.file_url?`<a class="it-file" href="${esc(r.file_url)}" target="_blank" rel="noopener">📎 ${esc(r.file_name||'Ver archivo')}</a>`:''}
     <div class="it-date">${esc(r.date_text||'')} ${r.uploader?'· '+esc(r.uploader):''}</div>
   </div>`);
@@ -598,6 +617,7 @@ function renderItem(r, cat, reload, highlight='', forceDelete=null){
       try { await SB.del('content_items', `id=eq.${r.id}`); toast('Borrado'); reload(); }
       catch(e){ toast('Error al borrar'); }
     };
+    item.querySelector('.it-edit').onclick = () => openEditModal(r, cat, reload);
   }
   return item;
 }
@@ -622,7 +642,107 @@ function highlightText(text, term){
 }
 
 // ─────────────────────────── Modal AÑADIR ───────────────────────────────
+// Formulario de contacto con campos separados. r=null -> añadir; r -> editar.
+function openContactModal(r, reload){
+  const esEdit = !!r;
+  // Para contactos antiguos (solo texto), intentar rellenar desde el texto.
+  const texto = r ? `${r.title||''} ${r.body||''}` : '';
+  const telPre = (r && r.phone) || (texto.match(/\+?\d[\d ().-]{7,}\d/) ? texto.match(/\+?\d[\d ().-]{7,}\d/)[0] : '');
+  const mailPre = (r && r.email) || (texto.match(/[\w.+-]+@[\w-]+\.[\w.-]+/) || [''])[0];
+  const bg = el(`<div class="modal-bg"><div class="modal">
+    <h3>${esEdit?'Editar contacto':'Añadir contacto'}</h3>
+    <input id="cNom" placeholder="Nombre o cargo">
+    <input id="cTel" inputmode="tel" placeholder="Teléfono" style="margin-top:10px">
+    <input id="cMail" inputmode="email" placeholder="Email" style="margin-top:10px">
+    <textarea id="cNota" placeholder="Nota (opcional)" style="margin-top:10px;min-height:70px"></textarea>
+    <div class="err" id="cErr"></div>
+    <div class="modal-actions">
+      <button class="btn btn-sec" id="cCancel">Cancelar</button>
+      <button class="btn" id="cSave">Guardar</button>
+    </div>
+  </div></div>`);
+  document.body.appendChild(bg);
+  const close=()=>bg.remove();
+  bg.onclick=e=>{ if(e.target===bg) close(); };
+  bg.querySelector('#cCancel').onclick=close;
+  bg.querySelector('#cNom').value = r ? (r.title||'') : '';
+  bg.querySelector('#cTel').value = telPre || '';
+  bg.querySelector('#cMail').value = mailPre || '';
+  // La nota no repite el teléfono/email si ya se extrajeron de un contacto antiguo.
+  bg.querySelector('#cNota').value = (r && r.phone!==undefined && r.phone!==null) ? (r.body||'') : '';
+  bg.querySelector('#cNom').focus();
+  bg.querySelector('#cSave').onclick = async () => {
+    const nombre = bg.querySelector('#cNom').value.trim();
+    const tel = bg.querySelector('#cTel').value.trim();
+    const mail = bg.querySelector('#cMail').value.trim();
+    const nota = bg.querySelector('#cNota').value.trim();
+    const err = bg.querySelector('#cErr');
+    if (!nombre) { err.textContent='Pon al menos un nombre o cargo.'; return; }
+    if (!tel && !mail) { err.textContent='Pon un teléfono o un email.'; return; }
+    const btn = bg.querySelector('#cSave');
+    btn.disabled=true; btn.innerHTML='<span class="spinner"></span>'; err.textContent='';
+    try {
+      const payload = { title:nombre, body:nota, phone:tel||null, email:mail||null };
+      if (esEdit) {
+        await SB.update('content_items', `id=eq.${r.id}`, payload);
+      } else {
+        await SB.insert('content_items', { category:'contactos', ...payload,
+          uploader:Auth.matricula, date_text:nowStr() });
+      }
+      toast('Guardado'); close(); reload();
+    } catch(e){ err.textContent='Error al guardar: '+e.message; btn.disabled=false; btn.textContent='Guardar'; }
+  };
+}
+
+function openEditModal(r, cat, reload){
+  if (cat === 'contactos') return openContactModal(r, reload);
+  const bg = el(`<div class="modal-bg"><div class="modal">
+    <h3>Editar</h3>
+    <input id="eTitle" placeholder="Título">
+    <textarea id="eBody" placeholder="Escribe aquí…"></textarea>
+    ${r.file_url?`<div style="font-size:12.5px;color:var(--on-var);margin-bottom:6px">Archivo actual: ${esc(r.file_name||'archivo')}. Elige otro solo si quieres reemplazarlo.</div>`:''}
+    <input type="file" id="eFile" accept="image/*,application/pdf">
+    <div class="err" id="eErr"></div>
+    <div class="modal-actions">
+      <button class="btn btn-sec" id="eCancel">Cancelar</button>
+      <button class="btn" id="eSave">Guardar</button>
+    </div>
+  </div></div>`);
+  document.body.appendChild(bg);
+  const close = () => bg.remove();
+  bg.onclick = e => { if(e.target===bg) close(); };
+  bg.querySelector('#eCancel').onclick = close;
+  bg.querySelector('#eTitle').value = r.title || '';
+  bg.querySelector('#eBody').value = r.body || '';
+  bg.querySelector('#eTitle').focus();
+  bg.querySelector('#eSave').onclick = async () => {
+    const title = bg.querySelector('#eTitle').value.trim();
+    const body = bg.querySelector('#eBody').value.trim();
+    const file = bg.querySelector('#eFile').files[0];
+    const err = bg.querySelector('#eErr');
+    const btn = bg.querySelector('#eSave');
+    if (!title && !body && !file && !r.file_url) { err.textContent='Escribe algo o adjunta un archivo.'; return; }
+    btn.disabled=true; btn.innerHTML='<span class="spinner"></span>'; err.textContent='';
+    try {
+      const payload = { title: title || r.title || '(sin título)', body };
+      if (file) {
+        const prepared = await prepareFile(file);
+        const safe = file.name.replace(/[^A-Za-z0-9._-]/g,'_');
+        const filePath = `${cat}/${crypto.randomUUID()}-${safe}`;
+        payload.file_url = await SB.uploadFile(filePath, prepared.blob, prepared.type);
+        payload.file_name = file.name;
+        payload.file_path = filePath;
+      }
+      await SB.update('content_items', `id=eq.${r.id}`, payload);
+      toast('Guardado'); close(); reload();
+    } catch(e){
+      err.textContent='Error al guardar: '+e.message; btn.disabled=false; btn.textContent='Guardar';
+    }
+  };
+}
+
 function openAddModal(cat, reload){
+  if (cat === 'contactos') return openContactModal(null, reload);
   const nombreCat = (CAT_META[cat]||{name:cat}).name.toLowerCase();
   const bg = el(`<div class="modal-bg"><div class="modal">
     <h3>Añadir contenido</h3>
