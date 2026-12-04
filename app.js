@@ -141,12 +141,32 @@ const Auth = {
   },
   get isLogged() { return !!this.matricula; },
   get isAdmin() { return this.matricula === CFG.PERMANENT_MATRICULA; },
-  // Modo gestión: se desbloquea al entrar en Privado con la contraseña.
-  get manageMode() { return sessionStorage.getItem('manage') === '1'; },
-  set manageMode(v) { if(v) sessionStorage.setItem('manage','1'); else sessionStorage.removeItem('manage'); },
-  checkPrivadoPassword(pw) { return pw === CFG.PRIVADO_PASSWORD; },
-  logout() { localStorage.removeItem('matricula'); sessionStorage.removeItem('manage'); },
+  // Modo gestión: queda guardado en el móvil la contraseña con la que se
+  // desbloqueó. Si el admin cambia la contraseña, deja de coincidir y se
+  // vuelve a pedir en todos los móviles.
+  get manageMode() { return localStorage.getItem('managePw') === pwActual(); },
+  set manageMode(v) { if(v) localStorage.setItem('managePw', pwActual()); else localStorage.removeItem('managePw'); },
+  checkPrivadoPassword(pw) { return pw === pwActual(); },
+  logout() { localStorage.removeItem('matricula'); localStorage.removeItem('managePw'); },
 };
+
+// Contraseña de la zona privada: se guarda en Supabase (editable desde
+// Privado) para poder compartirla entre compañeros y cambiarla cuando haga
+// falta. Si no se puede leer, cae a la de config.js.
+let PW_PRIVADO = null;
+function pwActual(){ return PW_PRIVADO || CFG.PRIVADO_PASSWORD; }
+async function loadPwPrivado(force){
+  if (PW_PRIVADO !== null && !force) return PW_PRIVADO;
+  try {
+    const rows = await SB.select('app_config', 'key=eq.privado_password&select=value');
+    PW_PRIVADO = (rows[0] && rows[0].value) || CFG.PRIVADO_PASSWORD;
+  } catch(e){ PW_PRIVADO = CFG.PRIVADO_PASSWORD; }
+  return PW_PRIVADO;
+}
+async function savePwPrivado(nueva){
+  await SB.upsert('app_config', { key:'privado_password', value:nueva }, 'key');
+  PW_PRIVADO = nueva;
+}
 
 // ─────────────────────────── Categorías ─────────────────────────────────
 // Calendarios 2027 — PDFs estáticos (carpeta calendarios2027/ del repo)
@@ -429,6 +449,43 @@ function openNoticiaModal(item){
   const close=()=>bg.remove();
   bg.onclick=e=>{ if(e.target===bg) close(); };
   bg.querySelector('#nClose').onclick=close;
+}
+
+// Cambiar la contraseña de la zona privada. Protegido por tu PIN personal.
+function openCambiarPwModal(){
+  const bg = el(`<div class="modal-bg"><div class="modal">
+    <h3>Cambiar contraseña</h3>
+    <p style="color:var(--on-var);font-size:13px;margin-bottom:12px">Al cambiarla, todos los móviles tendrán que volver a introducir la nueva contraseña la próxima vez que abran la app.</p>
+    <input id="cpPin" inputmode="numeric" placeholder="Tu PIN personal" style="margin-bottom:10px">
+    <input id="cpNew" placeholder="Nueva contraseña" style="margin-bottom:10px">
+    <input id="cpRep" placeholder="Repite la nueva contraseña" style="margin-bottom:4px">
+    <div class="err" id="cpErr"></div>
+    <div class="modal-actions">
+      <button class="btn btn-sec" id="cpCancel">Cancelar</button>
+      <button class="btn" id="cpSave">Guardar</button>
+    </div>
+  </div></div>`);
+  document.body.appendChild(bg);
+  const close=()=>bg.remove();
+  bg.onclick=e=>{ if(e.target===bg) close(); };
+  bg.querySelector('#cpCancel').onclick=close;
+  bg.querySelector('#cpPin').focus();
+  bg.querySelector('#cpSave').onclick = async () => {
+    const pin = bg.querySelector('#cpPin').value.trim();
+    const nueva = bg.querySelector('#cpNew').value.trim();
+    const rep = bg.querySelector('#cpRep').value.trim();
+    const err = bg.querySelector('#cpErr');
+    if (pin !== CFG.EMERGENCY_PIN) { err.textContent='PIN incorrecto.'; return; }
+    if (nueva.length < 4) { err.textContent='La contraseña debe tener al menos 4 caracteres.'; return; }
+    if (nueva !== rep) { err.textContent='Las dos contraseñas no coinciden.'; return; }
+    const btn = bg.querySelector('#cpSave');
+    btn.disabled=true; btn.innerHTML='<span class="spinner"></span>';
+    try {
+      await savePwPrivado(nueva);
+      Auth.manageMode = true;   // tú sigues dentro con la nueva
+      toast('Contraseña cambiada'); close();
+    } catch(e){ err.textContent='Error al guardar: '+e.message; btn.disabled=false; btn.textContent='Guardar'; }
+  };
 }
 
 // Publica una noticia suelta (solo aparece en Noticias, 2 días).
@@ -937,6 +994,7 @@ function openSugerenciaModal(info){
 
 // ─────────────────────────── Pantalla PRIVADO ───────────────────────────
 route('privado', async () => {
+  await loadPwPrivado(true);   // contraseña actual (por si otro la cambió)
   // Si aún no está desbloqueado el modo gestión, pedir la contraseña.
   if (!Auth.manageMode) {
     const node = el(`<div class="screen">
@@ -990,6 +1048,13 @@ route('privado', async () => {
       const info = el(`<div style="padding:14px 16px 0;color:var(--on-var);font-size:14px">
         ✅ Modo gestión activo. Ya puedes añadir y borrar contenido en todas las secciones.</div>`);
       cont.appendChild(info);
+
+      // ── Cambiar contraseña (solo con tu PIN) ──
+      const pwBox = el(`<div style="padding:12px 16px 0">
+        <button id="cambiarPw" class="btn btn-sec" style="width:auto;padding:9px 16px;font-size:14px">🔑 Cambiar contraseña</button>
+      </div>`);
+      cont.appendChild(pwBox);
+      pwBox.querySelector('#cambiarPw').onclick = () => openCambiarPwModal();
 
       // ── Editor de NOTICIAS ──
       const noticiasBox = el(`<div style="padding:16px 16px 0">
@@ -1304,5 +1369,5 @@ if (CFG.SUPABASE_URL.includes('REEMPLAZAR')) {
     <p style="max-width:340px">Edita el archivo <b>config.js</b> y pega tu URL y clave de Supabase
     (los mismos de la app Android). Luego recarga.</p></div>`;
 } else {
-  handleRoute();
+  loadPwPrivado().then(handleRoute, handleRoute);
 }
