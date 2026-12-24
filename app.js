@@ -218,6 +218,7 @@ const MENU = [
   { cat:'manual_turnos', title:'App Calendario de turnos', img:'manuales/turnos-calc.png',
     color:'#C62828', url:'manuales/Guia_Turnos_Calc_EMB.pdf' },
   ...COMISIONES.map(c => ({ cat:c.cat, title:c.title, icon:c.icon, color:c.color, comision:true })),
+  { cat:'documentos', title:'Documentos Descargables', icon:'documentos', color:'#3949AB', hideIfEmpty:true },
   { cat:'contactos',  title:'Contactos',      icon:'contactos',  color:'var(--teal)' },
   { cat:'privado',    title:'Privado',        icon:'privado',    color:'var(--gris)', auth:true },
 ];
@@ -235,6 +236,7 @@ const CAT_META = {
   com_empleo:{name:'COMISIÓN DE EMPLEO',icon:'empleo',color:'#2E7D32'},
   cssl:{name:'CSSL',icon:'cssl',color:'#C62828'},
   dac:{name:'DAC',icon:'dac',color:'#F9A825'},
+  documentos:{name:'DOCUMENTOS',icon:'documentos',color:'#3949AB'},
   noticias:{name:'NOTICIA',icon:'noticias',color:'#E53935'},
 };
 function comisionTitle(cat){ return (COMISIONES.find(c=>c.cat===cat)||{}).title || (CAT_META[cat]||{name:cat}).name; }
@@ -374,7 +376,12 @@ route('main', async () => {
 
   const grid = node.querySelector('#grid');
   const items = MENU.filter(m => !m.adminOnly || Auth.isAdmin);
+  // Carpetas que solo se muestran al público cuando tienen contenido.
+  // El gestor (modo gestión activo) siempre las ve, para poder subir el primero.
+  let docsVacio = true;
+  try { const d = await SB.select('content_items','category=eq.documentos&select=id&limit=1'); docsVacio = !d.length; } catch(e){}
   items.forEach(m => {
+    if (m.hideIfEmpty && docsVacio && !Auth.manageMode) return;
     const ico = m.img
       ? `<img src="${m.img}" alt="" style="width:68px;height:68px;border-radius:16px;object-fit:cover;filter:drop-shadow(0 3px 4px rgba(0,0,0,.5))">`
       : ICONS[m.icon];

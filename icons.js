@@ -131,6 +131,24 @@ window.ICONS = {
     <circle cx="24" cy="12.5" r="2.4" fill="#FFF3E0"/><circle cx="24" cy="12.5" r="2.4" fill="#000" opacity=".06"/>
   </svg>`,
 
+  documentos: `<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="docPage" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#D7DCEC"/></linearGradient>
+      <linearGradient id="docArrow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5C6BC0"/><stop offset="1" stop-color="#303F9F"/></linearGradient>
+    </defs>
+    <ellipse cx="24" cy="43.5" rx="14" ry="2.2" fill="#000" opacity=".3"/>
+    <path fill="#283593" opacity=".55" d="M15 7h13l8 8v24a2 2 0 0 1-2 2H15a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/>
+    <path fill="url(#docPage)" d="M14 6h13l8 8v24a2 2 0 0 1-2 2H14a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/>
+    <path fill="#9FA8DA" d="M27 6l8 8h-6a2 2 0 0 1-2-2z"/>
+    <rect x="17" y="18" width="14" height="2.3" rx="1.1" fill="#9FA8DA"/>
+    <rect x="17" y="23" width="14" height="2.3" rx="1.1" fill="#C5CAE9"/>
+    <g>
+      <rect x="21.4" y="26" width="5.2" height="8" rx="1" fill="url(#docArrow)"/>
+      <path fill="url(#docArrow)" d="M18 33h12l-6 7z"/>
+      <path fill="#fff" opacity=".25" d="M21.4 26h2v8h-2z"/>
+    </g>
+  </svg>`,
+
   noticias: `<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
     <defs>
       <linearGradient id="nwHorn" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF7A7A"/><stop offset=".5" stop-color="#E53935"/><stop offset="1" stop-color="#A3140F"/></linearGradient>
