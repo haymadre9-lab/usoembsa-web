@@ -588,7 +588,7 @@ route('list', async (params) => {
   const fromManage = params?.manage === true;
   // Carpeta personalizada = cualquier categoría que no sea una de las fijas
   // (robusto: no depende de que la clave empiece por 'custom_').
-  const CATS_FIJAS = ['contactos','convenio','actas','pic','quejas','sugerencias','privado'];
+  const CATS_FIJAS = ['contactos','convenio','actas','pic','quejas','sugerencias','privado','documentos'];
   const isCustom = !CATS_FIJAS.includes(cat) && !cat.startsWith('calendarios')
                    && !COMISIONES.some(c=>c.cat===cat);
   const meta = CAT_META[cat] || { name: customTitle || cat.toUpperCase() };
