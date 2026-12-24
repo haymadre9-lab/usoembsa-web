@@ -76,9 +76,9 @@ const SB = {
     return rows.filter(r => !OCULTAS.includes(r.category) && !r.archived && !r.news_hidden);
   },
   async hideFromNews(id){ return this.update('content_items', `id=eq.${id}`, { news_hidden:true }); },
-  async addNoticia(title, body){
+  async addNoticia(title, body, extra){
     return this.insert('content_items',
-      { category:'noticias', title, body, uploader:(typeof Auth!=='undefined'?Auth.matricula:''), date_text:nowStr() });
+      { category:'noticias', title, body, uploader:(typeof Auth!=='undefined'?Auth.matricula:''), date_text:nowStr(), ...(extra||{}) });
   },
   async rpc(fn, payload) {
     const url = `${CFG.SUPABASE_URL}/rest/v1/rpc/${fn}`;
@@ -126,6 +126,11 @@ const SB = {
   },
   async deleteMatricula(id) {
     return this.del('matriculas_allowed', `id=eq.${id}`);
+  },
+  // Suelta el enganche matrícula<->dispositivo (para que vuelva a poder entrar).
+  async releaseMatricula(matricula) {
+    try { return await this.rpc('release_matricula', { p_matricula: matricula.trim().toUpperCase() }); }
+    catch(e){ console.warn('release', e); }
   },
 };
 
@@ -494,6 +499,16 @@ function openAddNoticiaModal(onDone){
     <h3>Añadir noticia</h3>
     <input id="nTitle" placeholder="Título del aviso" style="margin-bottom:10px">
     <textarea id="nBody" placeholder="Texto de la noticia (opcional)…" style="min-height:100px"></textarea>
+    <label for="nFile" class="btn btn-sec" style="display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;margin:8px 0">
+      📎 Adjuntar foto o PDF (opcional)</label>
+    <input type="file" id="nFile" accept="image/*,application/pdf" style="display:none">
+    <div id="nFileInfo" style="display:none;align-items:center;gap:10px;background:var(--surface-2);border:1px solid var(--outline);border-radius:12px;padding:8px 10px;margin-bottom:8px">
+      <img id="nThumb" style="display:none;width:44px;height:44px;border-radius:8px;object-fit:cover;flex-shrink:0">
+      <div id="nFileDesc" style="min-width:0;flex:1;font-size:13px;color:var(--on-bg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
+      <button type="button" id="nFileDel" style="border:0;background:transparent;color:var(--on-var);font-size:20px;line-height:1;flex-shrink:0">✕</button>
+    </div>
+    <div style="font-size:11.5px;color:var(--on-var);margin-bottom:8px">Máx. 10 MB. Las fotos se comprimen solas.</div>
+    <div id="nStatus" style="display:none;font-size:13px;margin-bottom:8px"></div>
     <div class="err" id="nErr"></div>
     <div class="modal-actions">
       <button class="btn btn-sec" id="nCancel">Cancelar</button>
@@ -505,17 +520,49 @@ function openAddNoticiaModal(onDone){
   bg.onclick=e=>{ if(e.target===bg) close(); };
   bg.querySelector('#nCancel').onclick=close;
   bg.querySelector('#nTitle').focus();
+
+  const fileInput = bg.querySelector('#nFile');
+  const fileInfo  = bg.querySelector('#nFileInfo');
+  const thumb     = bg.querySelector('#nThumb');
+  const fileDesc  = bg.querySelector('#nFileDesc');
+  const status    = bg.querySelector('#nStatus');
+  const err       = bg.querySelector('#nErr');
+  const setStatus = (t,c)=>{ status.style.display='block'; status.style.color=c||'var(--on-var)'; status.textContent=t; };
+
+  fileInput.onchange = () => {
+    err.textContent='';
+    const f = fileInput.files[0];
+    if (!f) { fileInfo.style.display='none'; return; }
+    if (f.size > MAX_ARCHIVO) { err.textContent=`Ese archivo ocupa ${tamLegible(f.size)}. El máximo es 10 MB.`; fileInput.value=''; fileInfo.style.display='none'; return; }
+    fileDesc.textContent = `${f.name} · ${tamLegible(f.size)}`;
+    fileInfo.style.display='flex';
+    if (f.type.startsWith('image/')) { thumb.src=URL.createObjectURL(f); thumb.style.display='block'; thumb.onerror=()=>{ thumb.style.display='none'; }; }
+    else { thumb.style.display='none'; }
+  };
+  bg.querySelector('#nFileDel').onclick = () => { fileInput.value=''; fileInfo.style.display='none'; };
+
   bg.querySelector('#nSave').onclick = async () => {
     const title = bg.querySelector('#nTitle').value.trim();
     const body = bg.querySelector('#nBody').value.trim();
-    const err = bg.querySelector('#nErr');
     if (title.length < 2) { err.textContent='Escribe un título.'; return; }
     const btn = bg.querySelector('#nSave');
-    btn.disabled=true; btn.innerHTML='<span class="spinner"></span>';
+    btn.disabled=true; btn.innerHTML='<span class="spinner"></span>'; err.textContent='';
     try {
-      await SB.addNoticia(title, body);
+      const extra = {};
+      const file = fileInput.files[0];
+      if (file) {
+        setStatus('⏳ Subiendo el archivo…');
+        const prep = await prepareFile(file);
+        const safe = file.name.replace(/[^A-Za-z0-9._-]/g,'_');
+        const filePath = `noticias/${crypto.randomUUID()}-${safe}`;
+        extra.file_url = await SB.uploadFile(filePath, prep.blob, prep.type);
+        extra.file_name = file.name;
+        extra.file_path = filePath;
+        setStatus('✅ Archivo guardado', 'var(--verde)');
+      }
+      await SB.addNoticia(title, body, extra);
       toast('Noticia publicada'); close(); onDone && onDone();
-    } catch(e){ err.textContent='Error al publicar.'; btn.disabled=false; btn.textContent='Publicar'; }
+    } catch(e){ status.style.display='none'; err.textContent='Error al publicar: '+e.message; btn.disabled=false; btn.textContent='Publicar'; }
   };
 }
 
@@ -1102,7 +1149,8 @@ function openSugerenciaModal(info){
         const url = (c.via==='sms')
           ? `sms:${num}?body=${encodeURIComponent(msg)}`
           : `https://wa.me/${num}?text=${encodeURIComponent(msg)}`;
-        window.open(url, '_blank');
+        // En iPhone (PWA) window.open se bloquea tras el await: respaldo con salto directo.
+        if (!window.open(url, '_blank')) window.location.href = url;
       }
       toast(esDac ? 'Problema reportado. ¡Gracias!' : 'Sugerencia enviada. ¡Gracias!'); close();
     } catch(e){
@@ -1279,8 +1327,11 @@ route('privado', async () => {
             const del = chip.querySelector('.matDel');
             if (del) del.onclick = async () => {
               if(!confirm(`¿Quitar la matrícula ${m.matricula}?`)) return;
-              try { await SB.deleteMatricula(m.id); toast('Matrícula eliminada'); reload(); }
-              catch(e){ toast('Error al eliminar'); }
+              try {
+                await SB.deleteMatricula(m.id);
+                await SB.releaseMatricula(m.matricula);  // soltar el dispositivo
+                toast('Matrícula eliminada'); reload();
+              } catch(e){ toast('Error al eliminar'); }
             };
             wrap.appendChild(chip);
           });
