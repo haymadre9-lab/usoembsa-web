@@ -1144,21 +1144,43 @@ function openSugerenciaModal(info){
         body:text, uploader:Auth.matricula, date_text:nowStr(),
         file_name:fileName, file_path:filePath, file_url:fileUrl,
       });
-      setStatus(file ? '✅ Guardado (mensaje y archivo). Abriendo WhatsApp…' : '✅ Guardado. Abriendo WhatsApp…', 'var(--verde)');
-      // 3) Abrir WhatsApp / SMS al responsable si hay número configurado.
+      // 3) Avisar al responsable por WhatsApp / SMS si hay número configurado.
       const c = contactoDe(info.cat);
       const msg = (esDac
         ? `Problema reportado a DAC (app USO emb):\n\n${text}\n\n— Matrícula ${Auth.matricula}`
         : `Sugerencia para ${info.title} (app USO emb):\n\n${text}\n\n— Matrícula ${Auth.matricula}`);
-      await new Promise(r=>setTimeout(r, 1100)); // que dé tiempo a ver el "Guardado"
+      let url = null;
       if (c.whatsapp) {
         const num = c.whatsapp.replace(/\D/g,'');
-        const url = (c.via==='sms')
+        url = (c.via==='sms')
           ? `sms:${num}?body=${encodeURIComponent(msg)}`
           : `https://wa.me/${num}?text=${encodeURIComponent(msg)}`;
-        // En iPhone (PWA) window.open se bloquea tras el await: respaldo con salto directo.
-        if (!window.open(url, '_blank')) window.location.href = url;
       }
+      const via = (c.via==='sms') ? 'SMS' : 'WhatsApp';
+      const esIOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
+                 || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+      // Sin número configurado: solo guardar.
+      if (!url) {
+        toast(esDac ? 'Problema reportado. ¡Gracias!' : 'Sugerencia enviada. ¡Gracias!'); close(); return;
+      }
+      // iPhone: iOS solo abre otra app con un toque directo. Mostramos un botón
+      // que pulsa el usuario (el guardado ya está hecho).
+      if (esIOS) {
+        setStatus('✅ Guardado. Pulsa para avisar por ' + via + ':', 'var(--verde)');
+        const actions = bg.querySelector('.modal-actions');
+        actions.innerHTML = '';
+        const a = el(`<a class="btn" href="${url}" target="_blank" rel="noopener"
+          style="text-decoration:none;display:flex;align-items:center;justify-content:center;gap:8px">📲 Abrir ${via}</a>`);
+        const cerrar = el(`<button class="btn btn-sec">Cerrar</button>`);
+        cerrar.onclick = close;
+        a.addEventListener('click', () => setTimeout(close, 400));
+        actions.appendChild(cerrar); actions.appendChild(a);
+        return;
+      }
+      // Android y resto: se abre solo.
+      setStatus(file ? '✅ Guardado (mensaje y archivo). Abriendo ' + via + '…' : '✅ Guardado. Abriendo ' + via + '…', 'var(--verde)');
+      await new Promise(r=>setTimeout(r, 800));
+      if (!window.open(url, '_blank')) window.location.href = url;
       toast(esDac ? 'Problema reportado. ¡Gracias!' : 'Sugerencia enviada. ¡Gracias!'); close();
     } catch(e){
       setStatus('', 'var(--on-var)'); status.style.display='none';
